@@ -1,0 +1,53 @@
+#!/bin/sh
+# Shares this desktop over RDP until you stop it (its icon in the system tray, "Stop", or: pangeahills-rdp stop).
+# The first time it opens KDE's own settings page, where you add a name and password for connecting.
+say() { echo "$1"; [ -t 1 ] || notify-send -a "Remote desktop" -i krfb "Remote desktop" "$1" 2>/dev/null || true; }
+rc=${XDG_CONFIG_HOME:-$HOME/.config}/krdpserverrc
+get() { kreadconfig6 --file krdpserverrc --group General --key "$1" 2>/dev/null; }
+running() { pgrep -U "$(id -u)" -x krdpserver >/dev/null; }
+# A server belongs to the desktop it was started in. KDE's server does not end by itself when that desktop is signed
+# out of: it stays, keeps the port, and lets a client wait for a picture that never comes. So: one that is older than
+# this person's window manager (or has none) is left over from an earlier sign-in.
+compositor() { pgrep -U "$(id -u)" -x kwin_wayland | head -1; }
+age() { ps -o etimes= -p "$1" 2>/dev/null | tr -d ' '; }
+left_over() {
+    s=$(pgrep -U "$(id -u)" -x krdpserver | head -1); k=$(compositor)
+    [ -n "$s" ] || return 1
+    [ -n "$k" ] || return 0
+    [ "$(age "$s")" -gt "$(age "$k")" ]
+}
+end_it() { pkill -TERM -U "$(id -u)" -x krdpserver; sleep 2; pkill -KILL -U "$(id -u)" -x krdpserver 2>/dev/null; return 0; }
+case ${1-start} in
+stop)   running && end_it && say "Remote desktop is off." || say "It was not running."; exit 0 ;;
+status) running && ! left_over && echo on || echo off; exit 0 ;;
+setup)  exec kcmshell6 kcm_krdpserver ;;
+start)  ;;
+*)      echo "pangeahills-rdp [start | stop | status | setup]"; exit 2 ;;
+esac
+[ "$(id -u)" != 0 ] || { echo "run this as yourself, not with sudo"; exit 1; }
+[ -n "${WAYLAND_DISPLAY-}" ] || { echo "start this inside your Plasma desktop"; exit 1; }
+if running; then
+    left_over || { say "Remote desktop is already on."; exit 0; }
+    end_it                                  # from a desktop that was signed out of: it shares nothing any more
+fi
+ready() { [ -f "$rc" ] && [ -n "$(get Users)" ] && [ -f "$(get Certificate)" ] && [ -f "$(get CertificateKey)" ]; }
+if ! ready; then
+    say "First add a name and password for connecting, press Apply, and close the window."
+    kcmshell6 kcm_krdpserver
+    ready || { say "No name and password yet, so remote desktop stays off."; exit 1; }
+fi
+log=${XDG_CACHE_HOME:-$HOME/.cache}/pangeahills-rdp.log; mkdir -p "${log%/*}"
+( umask 077; : > "$log" )
+# --plasma: KWin itself hands over the picture and takes the input, so nobody has to answer a question at the desk
+/usr/local/bin/krdpserver --plasma >>"$log" 2>&1 &
+pid=$!
+# It ends with this desktop: when the window manager it was started under is gone, so is the server.
+k=$(compositor)
+( trap '' HUP INT TERM
+  while kill -0 $pid 2>/dev/null; do
+      if [ -n "$k" ] && ! kill -0 "$k" 2>/dev/null; then kill -TERM $pid 2>/dev/null; sleep 3; kill -KILL $pid 2>/dev/null; break; fi
+      sleep 2
+  done ) >/dev/null 2>&1 &
+sleep 3
+if kill -0 $pid 2>/dev/null; then say "Remote desktop is on, port $(get ListenPort | grep . || echo 3389)."; wait $pid
+else say "It did not start. The reason is in $log"; tail -3 "$log"; exit 1; fi

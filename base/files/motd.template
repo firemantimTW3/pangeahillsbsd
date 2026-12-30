@@ -1,0 +1,10 @@
+
+Welcome to PangeaHillsBSD, a desktop on FreeBSD.
+
+This is FreeBSD: its handbook and manual pages apply as they are.
+Handbook:               https://www.FreeBSD.org/handbook/
+Introduction:           man man, man hier
+Updates:                the update button on the panel, or: pangeahills-update
+Themes:                 pangeahills-theme
+Go back a version:      pick an earlier boot environment in the boot menu, or see: bectl list
+

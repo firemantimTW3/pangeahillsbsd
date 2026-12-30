@@ -1,0 +1,146 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 29, 2026
+.Dt PANGEAHILLSBSD 7
+.Os
+.Sh NAME
+.Nm pangeahillsbsd
+.Nd what PangeaHillsBSD added to this FreeBSD system
+.Sh DESCRIPTION
+PangeaHillsBSD is not an operating system of its own.
+It is an installer that takes a freshly installed
+.Fx
+15.2 to a desktop: KDE Plasma on Wayland, a look of its own, two panel
+buttons, browsers for Linux in rooms of their own, and a remote desktop
+server.
+Everything under it stays
+.Fx :
+the kernel is GENERIC, programs come from
+.Fx Ns 's
+packages with
+.Xr pkg 8 ,
+and this page lists what was added on top.
+.Ss What was installed
+.Bl -tag -width Ds
+.It The desktop
+KDE Plasma 6 on Wayland with the sign-in screen SDDM, from
+.Fx Ns 's
+packages, and the driver for the graphics card (NVIDIA, or VirtIO in a
+virtual machine).
+A person can use the desktop only when they are in the group
+.Li video .
+.It The look
+Themes with wallpapers, switched with
+.Xr pangeahills-theme 1 ;
+the boot menu, the sign-in screen and the splash.
+.It Two panel buttons
+Vitals: free memory (with what ZFS holds as cache), how busy the processor
+is and its temperature, read from
+.Xr sysctl 8
+and shown as a dash, never as a guess, when the system does not report
+them.
+Updates: what waits, shown by what
+.Xr pangeahills-update 1
+found.
+.It Updates with a way back
+.Xr pangeahills-update 1 .
+.It Browsers for Linux
+Google Chrome and Microsoft Edge, each in a jail of its own:
+.Xr pangeahills-edge 1 .
+Their own sandbox works through the Linux layer in
+.Xr pangeahills_linux 8 .
+.It Remote desktop
+KDE's KRdp, started only when asked for:
+.Xr pangeahills-rdp 1 ,
+.Xr krdpserver 1 .
+.El
+.Pp
+Not every system has every part: the browsers, the office programs and the
+remote desktop server are questions the installer asks.
+.Ss The installer
+The whole of it is
+.Pa setup.sh ,
+run once as root on a fresh system.
+It asks its questions first, makes a snapshot of the system as it was, and
+then works through its steps, saying what each one does; run again, it
+goes on where it stopped.
+.Pp
+.Dl sh setup.sh status
+.Pp
+prints which steps are done.
+A copy of the installer stays on the computer (see
+.Sx FILES ) ,
+for adding a part later, for example a second browser:
+.Pp
+.Dl sudo python3.12 /usr/local/share/pangeahillsbsd/installer/browser/install.py edge alice
+.Ss A newer version
+From a newer copy of the installer, as root:
+.Pp
+.Dl sh setup.sh update
+.Pp
+makes a boot environment
+.Pa before-update- Ns Ar date ,
+puts this version's files in place of the older ones, and builds the Linux
+layer and the remote desktop server again only where the newer version
+brings newer ones.
+Each person's desktop takes its new parts at their next sign-in; panels,
+themes and settings stay as they are.
+It does not update
+.Fx Ns 's
+packages; that is
+.Xr pangeahills-update 1 .
+.Ss The way back
+Before anything was changed the installer made the boot environment
+.Pa before-pangeahillsbsd .
+Starting the computer from it (boot menu, or
+.Ql bectl activate before-pangeahillsbsd )
+gives back the system as it was before the installation.
+Files in home folders are not part of it and stay as they are.
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /usr/local/share/pangeahillsbsd/
+Files of the look, the credits
+.Pq Pa CREDITS.md ,
+and in
+.Pa installer/
+the copy of the installer.
+.It Pa /var/db/pangeahillsbsd/
+What the installer did, so that it can go on, and so that what it wrote
+can be told from what was there before.
+.It Pa /var/log/pangeahillsbsd-setup.log
+Everything the installer said.
+.El
+.Sh SEE ALSO
+.Xr krdpserver 1 ,
+.Xr pangeahills-edge 1 ,
+.Xr pangeahills-rdp 1 ,
+.Xr pangeahills-theme 1 ,
+.Xr pangeahills-update 1 ,
+.Xr bectl 8 ,
+.Xr pangeahills_linux 8
+.Sh HISTORY
+The name is for the hills its author lives among: the foothills of the Blue
+Ridge in north Georgia.
+The Appalachians rose some 300 million years ago, when the continents came
+together as the supercontinent Pangea, and once stood as high as any
+mountains on Earth; time has worn them down to rolling hills.
+.Pp
+The source and newer versions are at
+.Lk https://github.com/firemantimTW3/pangeahillsbsd .
+.Sh AUTHORS
+.An -nosplit
+.An Tim Bennett
+is the author and copyright holder.
+Claude (Anthropic's AI model, through Claude Code) was the coding agent.
+What is not theirs is listed with its authors and licences in
+.Pa /usr/local/share/pangeahillsbsd/CREDITS.md .
+.Sh CAVEATS
+Tested on a clean, fresh
+.Fx
+15.2 on ZFS with one ordinary user, in a virtual machine with a VirtIO
+display and on one real computer with an NVIDIA card.
+Graphics cards from Intel and AMD are not set up by the installer yet.
+.Pp
+It is for amd64 only, and the installer stops on any other processor.
+It sets each person's desktop to US English
+.Pq Li en_US.UTF-8 ;
+no other language and no other keyboard layout has been tried.

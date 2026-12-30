@@ -1,0 +1,32 @@
+--- src/RdpConnection.cpp.orig	2026-12-06 08:17:34 UTC
++++ src/RdpConnection.cpp
+@@ -301,6 +301,15 @@ RdpConnection::~RdpConnection()
+ 
+ RdpConnection::~RdpConnection()
+ {
++    // VideoStream emits closed() from its destructor. That fires the lambda
++    // connected in the constructor, which dereferences d. By then d is being
++    // destroyed (unique_ptr nulls it first), so the lambda crashes. The
++    // connection only drops when our QObject base is destroyed, which is too
++    // late, so disconnect it here.
++    if (d->videoStream) {
++        disconnect(d->videoStream.get(), nullptr, this, nullptr);
++    }
++
+     // The run thread owns the peer transport and closes it as it exits, so just
+     // wake it (stopEvent) and join before we free. Closing the peer here, while
+     // the run thread still reads the same transport, races inside FreeRDP and
+@@ -313,6 +322,13 @@ RdpConnection::~RdpConnection()
+         // nothing else touches the peer, so close it here before freeing.
+         d->peer->Close(d->peer);
+     }
++
++    // These own FreeRDP channel contexts allocated on the peer's virtual
++    // channel manager and close/free them on destruction. Destroy them while
++    // the peer is still alive instead of as Private members after it is freed.
++    d->videoStream.reset();
++    d->displayControl.reset();
++    d->clipboard.reset();
+ 
+     if (d->peer) {
+         // freerdp_peer_free() does not free the context allocated by

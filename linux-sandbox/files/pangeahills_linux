@@ -1,0 +1,171 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Written by PangeaHillsBSD (package pangeahillsbsd-linux-sandbox).
+#
+# PROVIDE: pangeahills_linux
+# REQUIRE: kldxref
+# BEFORE: kld linux
+# KEYWORD: nojail
+#
+# Loads PangeaHillsBSD's Linux layer in place of FreeBSD's own, before anything else asks for one (the script linux, or a
+# driver named in kld_list that depends on it). Those run before /usr/local/etc/rc.d is looked into, so this is in /etc/rc.d. Only on the very kernel the modules were built for: after an update of
+# FreeBSD's kernel nothing is loaded here, FreeBSD's own layer comes as always, and Edge runs without its own sandbox
+# until linux-sandbox/build.sh and install.sh have been run again.
+#   pangeahills_linux_enable="NO" in /etc/rc.conf switches it off.
+
+. /etc/rc.subr
+
+name="pangeahills_linux"
+desc="PangeaHillsBSD's Linux layer: FreeBSD's, with seccomp filters and the namespaces a browser's sandbox asks for"
+rcvar="pangeahills_linux_enable"
+start_cmd="pangeahills_linux_start"
+# Nothing is taken out of a running kernel: Linux programs may be using it. The two settings stay as they are, too.
+stop_cmd=":"
+status_cmd="pangeahills_linux_status"
+extra_commands="status"
+
+pangeahills_linux_dir="/boot/modules/pangeahillsbsd-linux"
+pangeahills_linux_modules="linux_common linux64 linux linprocfs"
+
+# Which of the four modules are in the kernel now, and from where: "ours" when all four are and all from this package,
+# "none" when none is, "stock" when those that are come from FreeBSD (it loads its own as they are asked for), and
+# "mixed" for everything else. Mixed must not be: the four share data whose layout this package changes.
+pangeahills_linux_state()
+{
+	local m path ours others missing
+
+	ours=0; others=0; missing=0
+	for m in ${pangeahills_linux_modules}; do
+		path=$(kldstat -v 2>/dev/null | sed -n "s|^ *[0-9][0-9]* .* ${m}\.ko (\(.*\))\$|\1|p" | head -n 1)
+		if [ -z "${path}" ]; then
+			if kldstat -q -n "${m}.ko"; then others=$((others + 1)); else missing=$((missing + 1)); fi
+		elif [ "${path}" = "${pangeahills_linux_dir}/${m}.ko" ]; then
+			ours=$((ours + 1))
+		else
+			others=$((others + 1))
+		fi
+	done
+	if [ ${ours} -eq 4 ]; then echo ours
+	elif [ ${ours} -eq 0 ] && [ ${others} -eq 0 ]; then echo none
+	elif [ ${ours} -eq 0 ]; then echo stock
+	else echo mixed
+	fi
+}
+
+pangeahills_linux_loaded()
+{
+	local m
+
+	for m in ${pangeahills_linux_modules}; do
+		kldstat -q -n "${m}.ko" && printf ' %s' "${m}"
+	done
+}
+
+pangeahills_linux_start()
+{
+	local built m loaded state
+
+	state=$(pangeahills_linux_state)
+	case "${state}" in
+	ours)
+		pangeahills_linux_allow
+		return
+		;;
+	mixed)
+		warn "PangeaHillsBSD's Linux layer is only partly loaded (in the kernel:$(pangeahills_linux_loaded)); Linux programs may fail. Restart the computer."
+		return 1
+		;;
+	stock)
+		warn "FreeBSD's own Linux layer is loaded already (in the kernel:$(pangeahills_linux_loaded)); PangeaHillsBSD's is not, and Edge runs without its own sandbox"
+		return 1
+		;;
+	esac
+	built=$(cat "${pangeahills_linux_dir}/built-for" 2>/dev/null)
+	if [ -z "${built}" ] || [ "${built}" != "$(uname -v)" ]; then
+		warn "PangeaHillsBSD's Linux layer was built for another kernel (${built:-none}); FreeBSD's own is used, and Edge runs without its own sandbox. Build it again: linux-sandbox/build.sh"
+		return 1
+	fi
+	loaded=""
+	for m in ${pangeahills_linux_modules}; do
+		if kldload "${pangeahills_linux_dir}/${m}.ko"; then
+			loaded="${m} ${loaded}"
+			continue
+		fi
+		warn "${m} could not be loaded"
+		for m in ${loaded}; do
+			kldunload "${m}.ko" || warn "${m} could not be taken out again"
+		done
+		if [ "$(pangeahills_linux_state)" = none ]; then
+			warn "PangeaHillsBSD's Linux layer is not loaded; FreeBSD's own is used, and Edge runs without its own sandbox"
+		else
+			warn "PangeaHillsBSD's Linux layer is only partly loaded (in the kernel:$(pangeahills_linux_loaded)); Linux programs may fail. Restart the computer."
+		fi
+		return 1
+	done
+	pangeahills_linux_allow || return 1
+	echo "PangeaHillsBSD's Linux layer is loaded."
+}
+
+# What a browser's sandbox does at its start and FreeBSD leaves closed: a program that can gain no rights by starting
+# another (no_new_privs) shuts itself into an empty folder (the first setting), while it still holds folders open (the
+# second). Both are settings for every program; the layer itself keeps them to a Linux program in a user namespace
+# (compat.linux.sandbox_chroot_any=0, see linux_ns.c), so for everything else FreeBSD's defaults still hold.
+pangeahills_linux_allow()
+{
+	sysctl security.bsd.unprivileged_chroot=1 kern.chroot_allow_open_directories=2 >/dev/null
+	if ! pangeahills_linux_allowed; then
+		warn "the two settings Edge's own sandbox needs could not be made (security.bsd.unprivileged_chroot=1, kern.chroot_allow_open_directories=2); Edge runs without its own sandbox"
+		return 1
+	fi
+}
+
+pangeahills_linux_allowed()
+{
+	[ "$(sysctl -n security.bsd.unprivileged_chroot 2>/dev/null)" = 1 ] &&
+	    [ "$(sysctl -n kern.chroot_allow_open_directories 2>/dev/null)" = 2 ]
+}
+
+# 0 only when everything Edge's own sandbox stands on is there: all four modules from this package, and both settings.
+pangeahills_linux_status()
+{
+	local any m state
+
+	state=$(pangeahills_linux_state)
+	case "${state}" in
+	ours)
+		echo "PangeaHillsBSD's Linux layer is loaded: seccomp filters and namespaces are there."
+		for m in ${pangeahills_linux_modules}; do echo "  ${pangeahills_linux_dir}/${m}.ko"; done
+		if ! pangeahills_linux_allowed; then
+			echo "But the two settings Edge's own sandbox needs are not made; Edge runs without it."
+			echo "  security.bsd.unprivileged_chroot: $(sysctl -n security.bsd.unprivileged_chroot 2>/dev/null) (wanted: 1)"
+			echo "  kern.chroot_allow_open_directories: $(sysctl -n kern.chroot_allow_open_directories 2>/dev/null) (wanted: 2)"
+			return 1
+		fi
+		any=$(sysctl -n compat.linux.sandbox_chroot_any 2>/dev/null)
+		if [ -z "${any}" ]; then
+			echo "  The layer in the kernel is an older one than the one installed: restart the computer."
+		elif [ "${any}" != 0 ]; then
+			echo "  compat.linux.sandbox_chroot_any is set: the two settings hold for every program, not only for a sandbox."
+		fi
+		;;
+	mixed)
+		echo "PangeaHillsBSD's Linux layer is only partly loaded; Linux programs may fail. Restart the computer."
+		echo "  in the kernel:$(pangeahills_linux_loaded)"
+		return 1
+		;;
+	stock)
+		echo "FreeBSD's own Linux layer is loaded: no seccomp, no namespaces. Edge runs without its own sandbox."
+		echo "  built for: $(cat "${pangeahills_linux_dir}/built-for" 2>/dev/null || echo nothing)"
+		echo "  running:   $(uname -v)"
+		return 1
+		;;
+	*)
+		echo "No Linux layer is loaded."
+		return 1
+		;;
+	esac
+}
+
+load_rc_config $name
+: ${pangeahills_linux_enable:="YES"}
+run_rc_command "$1"

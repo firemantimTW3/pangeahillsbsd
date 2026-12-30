@@ -1,0 +1,94 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 29, 2026
+.Dt PANGEAHILLS-UPDATE 1
+.Os
+.Sh NAME
+.Nm pangeahills-update
+.Nd update FreeBSD's packages and this desktop's kernel parts, with a snapshot first
+.Sh SYNOPSIS
+.Nm
+.Op Fl -wait
+.Nm
+.Cm updates
+.Op Fl -check
+.Sh DESCRIPTION
+Run in a terminal by the person at the desk,
+.Nm
+looks for updates of every installed package, shows the plan, and asks.
+On
+.Dq yes
+it makes a snapshot of the system (a boot environment), updates, and checks
+the result.
+It must not be run with
+.Xr sudo 8 :
+looking needs no password, and for the update itself it calls
+.Xr sudo 8
+and so asks for the password then.
+.Pp
+When
+.Fx Ns 's
+kernel is among the updates, the Linux layer of this desktop
+.Pq Xr pangeahills_linux 8 ,
+which fits one kernel only, is built again for the new one, and
+.Nm
+says that the computer has to be restarted.
+.Pp
+With
+.Fl -wait
+the window stays open at the end until Enter is pressed; that is how the
+panel's update button starts it.
+.Pp
+.Nm
+.Cm updates
+prints what the last look found, as JSON, for the panel button.
+With
+.Fl -check
+it looks again first.
+It never asks for a password and changes nothing on the system.
+.Ss The way back
+The boot environment made before an update is named
+.Pa before-update- Ns Ar date Ns - Ns Ar time .
+Should the update have broken something, choose it in the boot menu, or
+make it the one the computer starts with:
+.Pp
+.Dl sudo bectl activate before-update-20261229-201500
+.Pp
+Of these snapshots the newest five stay, and every one younger than thirty
+days; older ones that are not in use are removed at the next update.
+Boot environments of other names are never touched.
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.cache/pangeahillsbsd/update/
+Package lists of the user's own, so that looking needs no password, and
+.Pa updates.json ,
+what the last look found.
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh SEE ALSO
+.Xr pangeahillsbsd 7 ,
+.Xr bectl 8 ,
+.Xr pangeahills_linux 8 ,
+.Xr pkg 8
+.Sh AUTHORS
+.An -nosplit
+Written by
+.An Tim Bennett
+with Claude (Anthropic's AI model) as coding agent.
+.Sh CAVEATS
+It updates what
+.Xr pkg 8
+knows.
+On a system whose
+.Fx
+itself was not installed as packages, the base system is updated
+separately, with
+.Xr freebsd-update 8 ;
+the Linux layer then has to be built again by hand, as
+.Xr pangeahills_linux 8
+says.
+.Pp
+It needs
+.Fx
+on ZFS: without boot environments there is no way back, and it stops
+before changing anything.

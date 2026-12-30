@@ -1,0 +1,2947 @@
+diff --git a/sys/amd64/linux/linux_proto.h b/sys/amd64/linux/linux_proto.h
+index f1d9c96a..ae89e2f4 100644
+--- a/sys/amd64/linux/linux_proto.h
++++ b/sys/amd64/linux/linux_proto.h
+@@ -1015,7 +1015,7 @@ struct linux_ppoll_args {
+ 	char ssize_l_[PADL_(l_size_t)]; l_size_t ssize; char ssize_r_[PADR_(l_size_t)];
+ };
+ struct linux_unshare_args {
+-	syscallarg_t dummy;
++	char flags_l_[PADL_(l_ulong)]; l_ulong flags; char flags_r_[PADR_(l_ulong)];
+ };
+ struct linux_set_robust_list_args {
+ 	char head_l_[PADL_(struct linux_robust_list_head *)]; struct linux_robust_list_head * head; char head_r_[PADR_(struct linux_robust_list_head *)];
+diff --git a/sys/amd64/linux/linux_sysent.c b/sys/amd64/linux/linux_sysent.c
+index 62b50cf6..23e2d58c 100644
+--- a/sys/amd64/linux/linux_sysent.c
++++ b/sys/amd64/linux/linux_sysent.c
+@@ -286,7 +286,7 @@ struct sysent linux_sysent[] = {
+ 	{ .sy_narg = AS(linux_faccessat_args), .sy_call = (sy_call_t *)linux_faccessat, .sy_auevent = AUE_FACCESSAT, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 269 = linux_faccessat */
+ 	{ .sy_narg = AS(linux_pselect6_args), .sy_call = (sy_call_t *)linux_pselect6, .sy_auevent = AUE_SELECT, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 270 = linux_pselect6 */
+ 	{ .sy_narg = AS(linux_ppoll_args), .sy_call = (sy_call_t *)linux_ppoll, .sy_auevent = AUE_POLL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 271 = linux_ppoll */
+-	{ .sy_narg = 0, .sy_call = (sy_call_t *)linux_unshare, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 272 = linux_unshare */
++	{ .sy_narg = AS(linux_unshare_args), .sy_call = (sy_call_t *)linux_unshare, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 272 = linux_unshare */
+ 	{ .sy_narg = AS(linux_set_robust_list_args), .sy_call = (sy_call_t *)linux_set_robust_list, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 273 = linux_set_robust_list */
+ 	{ .sy_narg = AS(linux_get_robust_list_args), .sy_call = (sy_call_t *)linux_get_robust_list, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 274 = linux_get_robust_list */
+ 	{ .sy_narg = AS(linux_splice_args), .sy_call = (sy_call_t *)linux_splice, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 275 = linux_splice */
+diff --git a/sys/amd64/linux/linux_systrace_args.c b/sys/amd64/linux/linux_systrace_args.c
+index 1dc4de01..d82e086e 100644
+--- a/sys/amd64/linux/linux_systrace_args.c
++++ b/sys/amd64/linux/linux_systrace_args.c
+@@ -2089,7 +2089,9 @@ systrace_args(int sysnum, void *params, uint64_t *uarg, int *n_args)
+ 	}
+ 	/* linux_unshare */
+ 	case 272: {
+-		*n_args = 0;
++		struct linux_unshare_args *p = params;
++		iarg[a++] = p->flags; /* l_ulong */
++		*n_args = 1;
+ 		break;
+ 	}
+ 	/* linux_set_robust_list */
+@@ -6181,6 +6183,13 @@ systrace_entry_setargdesc(int sysnum, int ndx, char *desc, size_t descsz)
+ 		break;
+ 	/* linux_unshare */
+ 	case 272:
++		switch (ndx) {
++		case 0:
++			p = "l_ulong";
++			break;
++		default:
++			break;
++		};
+ 		break;
+ 	/* linux_set_robust_list */
+ 	case 273:
+@@ -8470,6 +8479,9 @@ systrace_return_setargdesc(int sysnum, int ndx, char *desc, size_t descsz)
+ 		break;
+ 	/* linux_unshare */
+ 	case 272:
++		if (ndx == 0 || ndx == 1)
++			p = "int";
++		break;
+ 	/* linux_set_robust_list */
+ 	case 273:
+ 		if (ndx == 0 || ndx == 1)
+diff --git a/sys/amd64/linux/linux_sysvec.c b/sys/amd64/linux/linux_sysvec.c
+index 657f21bc..ea734e07 100644
+--- a/sys/amd64/linux/linux_sysvec.c
++++ b/sys/amd64/linux/linux_sysvec.c
+@@ -60,10 +60,12 @@
+ #include <amd64/linux/linux_proto.h>
+ #include <compat/linux/linux_elf.h>
+ #include <compat/linux/linux_emul.h>
++#include <compat/linux/linux_errno.h>
+ #include <compat/linux/linux_fork.h>
+ #include <compat/linux/linux_ioctl.h>
+ #include <compat/linux/linux_mib.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_seccomp.h>
+ #include <compat/linux/linux_signal.h>
+ #include <compat/linux/linux_util.h>
+ #include <compat/linux/linux_vdso.h>
+@@ -136,6 +138,80 @@ LINUX_VDSO_SYM_INTPTR(kern_cpu_selector);
+  * %rcx -> trapframe.tf_rip
+  * %r10 -> trapframe.tf_rcx
+  */
++/*
++ * Ask the thread's seccomp filters about the system call that is about to be
++ * made.  0 lets it go ahead.  Anything else has already put into the frame
++ * what the program is to find (an errno, or the frame of a SIGSYS handler),
++ * and the call is not made.
++ */
++static int
++linux_seccomp_syscall(struct thread *td)
++{
++	struct linux_seccomp_data sd;
++	struct trapframe *frame;
++	struct syscall_args *sa;
++	ksiginfo_t ksi;
++	uint32_t data, ret;
++	bool log;
++	int i;
++
++	frame = td->td_frame;
++	sa = &td->td_sa;
++	sd.nr = sa->code;
++	sd.arch = LINUX_SECCOMP_ARCH;
++	sd.instruction_pointer = frame->tf_rip;
++	for (i = 0; i < 6; i++)
++		sd.args[i] = sa->args[i];
++
++	ret = linux_seccomp_run(td, &sd, &log);
++	data = ret & LINUX_SECCOMP_RET_DATA;
++	switch (ret & LINUX_SECCOMP_RET_ACTION_FULL) {
++	case LINUX_SECCOMP_RET_ALLOW:
++		return (0);
++	case LINUX_SECCOMP_RET_LOG:
++		linux_seccomp_log(td, sa->code, "logged");
++		return (0);
++	case LINUX_SECCOMP_RET_ERRNO:
++		if (log)
++			linux_seccomp_log(td, sa->code, "refused with an errno");
++		/* The filter names a Linux errno; nothing is translated. */
++		frame->tf_rax = -(register_t)MIN(data, LINUX_SECCOMP_MAX_ERRNO);
++		return (EJUSTRETURN);
++	case LINUX_SECCOMP_RET_TRAP:
++		/*
++		 * The handler finds the registers as they were at the call:
++		 * %rax still holds the number, and what the handler leaves
++		 * there becomes the result when it returns.
++		 */
++		if (log)
++			linux_seccomp_log(td, sa->code, "refused with SIGSYS");
++		ksiginfo_init_trap(&ksi);
++		ksi.ksi_signo = SIGSYS;
++		ksi.ksi_code = LINUX_SYS_SECCOMP;
++		ksi.ksi_errno = data;
++		ksi.ksi_addr = (void *)frame->tf_rip;
++		ksi.ksi_info.si_syscall = sa->code;
++		trapsignal(td, &ksi);
++		return (EJUSTRETURN);
++	case LINUX_SECCOMP_RET_TRACE:
++	case LINUX_SECCOMP_RET_USER_NOTIF:
++		/* As Linux answers when nobody is there to ask. */
++		if (log)
++			linux_seccomp_log(td, sa->code, "refused, nobody to ask");
++		frame->tf_rax = -(register_t)LINUX_ENOSYS;
++		return (EJUSTRETURN);
++	default:
++		/*
++		 * KILL_PROCESS, KILL_THREAD and anything unknown.  Ending one
++		 * thread of a program that expects it to be there helps
++		 * nobody, so the whole process goes, as with KILL_PROCESS.
++		 */
++		linux_seccomp_log(td, sa->code, "refused, killed");
++		exit1(td, 0, SIGSYS);
++		/* NOTREACHED */
++	}
++}
++
+ static int
+ linux_fetch_syscall_args(struct thread *td)
+ {
+@@ -168,6 +244,8 @@ linux_fetch_syscall_args(struct thread *td)
+ 	frame->tf_rcx = frame->tf_rip;
+ 
+ 	td->td_retval[0] = 0;
++	if (LINUX_SECCOMP_ACTIVE((struct linux_emuldata *)td->td_emuldata))
++		return (linux_seccomp_syscall(td));
+ 	return (0);
+ }
+ 
+diff --git a/sys/amd64/linux/syscalls.master b/sys/amd64/linux/syscalls.master
+index 5e139475..0ef69cac 100644
+--- a/sys/amd64/linux/syscalls.master
++++ b/sys/amd64/linux/syscalls.master
+@@ -1611,7 +1611,9 @@
+ 		);
+ 	}
+ 272	AUE_NULL	STD {
+-		int linux_unshare(void);
++		int linux_unshare(
++		    l_ulong flags
++		);
+ 	}
+ 273	AUE_NULL	STD {
+ 		int linux_set_robust_list(
+diff --git a/sys/amd64/linux32/linux32_proto.h b/sys/amd64/linux32/linux32_proto.h
+index 57a30327..fffb4eac 100644
+--- a/sys/amd64/linux32/linux32_proto.h
++++ b/sys/amd64/linux32/linux32_proto.h
+@@ -1084,7 +1084,7 @@ struct linux_ppoll_args {
+ 	char ssize_l_[PADL_(l_size_t)]; l_size_t ssize; char ssize_r_[PADR_(l_size_t)];
+ };
+ struct linux_unshare_args {
+-	syscallarg_t dummy;
++	char flags_l_[PADL_(l_ulong)]; l_ulong flags; char flags_r_[PADR_(l_ulong)];
+ };
+ struct linux_set_robust_list_args {
+ 	char head_l_[PADL_(struct linux_robust_list_head *)]; struct linux_robust_list_head * head; char head_r_[PADR_(struct linux_robust_list_head *)];
+diff --git a/sys/amd64/linux32/linux32_sysent.c b/sys/amd64/linux32/linux32_sysent.c
+index 1bc8841b..b6f3e80b 100644
+--- a/sys/amd64/linux32/linux32_sysent.c
++++ b/sys/amd64/linux32/linux32_sysent.c
+@@ -325,7 +325,7 @@ struct sysent linux32_sysent[] = {
+ 	{ .sy_narg = AS(linux_faccessat_args), .sy_call = (sy_call_t *)linux_faccessat, .sy_auevent = AUE_FACCESSAT, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 307 = linux_faccessat */
+ 	{ .sy_narg = AS(linux_pselect6_args), .sy_call = (sy_call_t *)linux_pselect6, .sy_auevent = AUE_SELECT, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 308 = linux_pselect6 */
+ 	{ .sy_narg = AS(linux_ppoll_args), .sy_call = (sy_call_t *)linux_ppoll, .sy_auevent = AUE_POLL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 309 = linux_ppoll */
+-	{ .sy_narg = 0, .sy_call = (sy_call_t *)linux_unshare, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 310 = linux_unshare */
++	{ .sy_narg = AS(linux_unshare_args), .sy_call = (sy_call_t *)linux_unshare, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 310 = linux_unshare */
+ 	{ .sy_narg = AS(linux_set_robust_list_args), .sy_call = (sy_call_t *)linux_set_robust_list, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 311 = linux_set_robust_list */
+ 	{ .sy_narg = AS(linux_get_robust_list_args), .sy_call = (sy_call_t *)linux_get_robust_list, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 312 = linux_get_robust_list */
+ 	{ .sy_narg = AS(linux_splice_args), .sy_call = (sy_call_t *)linux_splice, .sy_auevent = AUE_NULL, .sy_flags = 0, .sy_thrcnt = SY_THR_STATIC },	/* 313 = linux_splice */
+diff --git a/sys/amd64/linux32/linux32_systrace_args.c b/sys/amd64/linux32/linux32_systrace_args.c
+index cbd1641c..583d8889 100644
+--- a/sys/amd64/linux32/linux32_systrace_args.c
++++ b/sys/amd64/linux32/linux32_systrace_args.c
+@@ -2207,7 +2207,9 @@ systrace_args(int sysnum, void *params, uint64_t *uarg, int *n_args)
+ 	}
+ 	/* linux_unshare */
+ 	case 310: {
+-		*n_args = 0;
++		struct linux_unshare_args *p = params;
++		iarg[a++] = p->flags; /* l_ulong */
++		*n_args = 1;
+ 		break;
+ 	}
+ 	/* linux_set_robust_list */
+@@ -6859,6 +6861,13 @@ systrace_entry_setargdesc(int sysnum, int ndx, char *desc, size_t descsz)
+ 		break;
+ 	/* linux_unshare */
+ 	case 310:
++		switch (ndx) {
++		case 0:
++			p = "l_ulong";
++			break;
++		default:
++			break;
++		};
+ 		break;
+ 	/* linux_set_robust_list */
+ 	case 311:
+@@ -9935,6 +9944,9 @@ systrace_return_setargdesc(int sysnum, int ndx, char *desc, size_t descsz)
+ 		break;
+ 	/* linux_unshare */
+ 	case 310:
++		if (ndx == 0 || ndx == 1)
++			p = "int";
++		break;
+ 	/* linux_set_robust_list */
+ 	case 311:
+ 		if (ndx == 0 || ndx == 1)
+diff --git a/sys/amd64/linux32/linux32_sysvec.c b/sys/amd64/linux32/linux32_sysvec.c
+index 0b0b843e..123835de 100644
+--- a/sys/amd64/linux32/linux32_sysvec.c
++++ b/sys/amd64/linux32/linux32_sysvec.c
+@@ -69,6 +69,7 @@
+ #include <compat/linux/linux_ioctl.h>
+ #include <compat/linux/linux_mib.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
+ #include <compat/linux/linux_signal.h>
+ #include <compat/linux/linux_util.h>
+ #include <compat/linux/linux_vdso.h>
+@@ -538,6 +539,19 @@ linux32_fetch_syscall_args(struct thread *td)
+ 	td->td_retval[0] = 0;
+ 	td->td_retval[1] = frame->tf_rdx;
+ 
++	/*
++	 * Seccomp filters and namespaces are for 64 bit programs so far
++	 * (linux_seccomp.c, linux_ns.c): a 32 bit one cannot get either.
++	 * A 64 bit program that has one and turns itself into a 32 bit
++	 * program would be out of their reach, so it ends here, at its
++	 * first system call.
++	 */
++	if (__predict_false(((struct linux_emuldata *)td->td_emuldata)->seccomp
++	    != NULL || linux_ns_confined(pem_find(p)))) {
++		linux_msg(td, "32 bit program under a seccomp filter or in "
++		    "a namespace, killed");
++		exit1(td, 0, SIGSYS);
++	}
+ 	return (0);
+ }
+ 
+diff --git a/sys/amd64/linux32/syscalls.master b/sys/amd64/linux32/syscalls.master
+index 7bd522a5..78ae175e 100644
+--- a/sys/amd64/linux32/syscalls.master
++++ b/sys/amd64/linux32/syscalls.master
+@@ -1725,7 +1725,9 @@
+ 		);
+ 	}
+ 310	AUE_NULL	STD {
+-		int linux_unshare(void);
++		int linux_unshare(
++		    l_ulong flags
++		);
+ 	}
+ ; Linux 2.6.17:
+ 311	AUE_NULL	STD {
+diff --git a/sys/compat/linprocfs/linprocfs.c b/sys/compat/linprocfs/linprocfs.c
+index 1b00c2f8..5419a3b8 100644
+--- a/sys/compat/linprocfs/linprocfs.c
++++ b/sys/compat/linprocfs/linprocfs.c
+@@ -110,6 +110,8 @@
+ #include <compat/linux/linux_emul.h>
+ #include <compat/linux/linux_mib.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_seccomp.h>
+ #include <compat/linux/linux_util.h>
+ #include <fs/pseudofs/pseudofs.h>
+ #include <fs/procfs/procfs.h>
+@@ -1066,7 +1068,10 @@ linprocfs_doprocstatus(PFS_FILL_ARGS)
+ 	struct thread *td2;
+ 	struct sigacts *ps;
+ 	l_sigset_t siglist, sigignore, sigcatch;
+-	int i;
++	struct linux_emuldata *em;
++	struct linux_pemuldata *pem;
++	uint64_t cap[3];
++	int i, level, nfilters, nnp, nsflags;
+ 
+ 	sx_slock(&proctree_lock);
+ 	PROC_LOCK(p);
+@@ -1178,13 +1183,43 @@ linprocfs_doprocstatus(PFS_FILL_ARGS)
+ 	sbuf_printf(sb, "SigCgt:\t%016jx\n",	sigcatch.__mask);
+ 
+ 	/*
+-	 * Linux also prints the capability masks, but we don't have
+-	 * capabilities yet, and when we do get them they're likely to
+-	 * be meaningless to Linux programs, so we lie. XXX
++	 * The capabilities of a thread in a user namespace of its own
++	 * (they are Linux numbers only, see linux_ns.h), whether the
++	 * process can never gain privilege again, its seccomp filters, and
++	 * its namespaces.  The last line is not one that Linux has.
++	 * CapBnd and CapAmb are the same for every process, since nothing
++	 * here changes them; capabilities and filters are those of the
++	 * process's first thread, where Linux shows each thread its own.
+ 	 */
+-	sbuf_printf(sb, "CapInh:\t%016x\n",	0);
+-	sbuf_printf(sb, "CapPrm:\t%016x\n",	0);
+-	sbuf_printf(sb, "CapEff:\t%016x\n",	0);
++	nfilters = nsflags = level = 0;
++	cap[0] = cap[1] = cap[2] = 0;
++	PROC_LOCK(p);
++	nnp = (p->p_flag2 & P2_NO_NEW_PRIVS) != 0;
++	td2 = FIRST_THREAD_IN_PROC(p);
++	if (SV_PROC_ABI(p) == SV_ABI_LINUX && td2 != NULL &&
++	    (em = em_find(td2)) != NULL && (pem = pem_find(p)) != NULL) {
++		cap[0] = em->cap_inh;
++		cap[1] = em->cap_perm;
++		cap[2] = em->cap_eff;
++		nfilters = linux_seccomp_count(em);
++		nsflags = pem->nsflags;
++		level = linux_ns_level(pem);
++	}
++	PROC_UNLOCK(p);
++	sbuf_printf(sb, "CapInh:\t%016jx\n",	(uintmax_t)cap[0]);
++	sbuf_printf(sb, "CapPrm:\t%016jx\n",	(uintmax_t)cap[1]);
++	sbuf_printf(sb, "CapEff:\t%016jx\n",	(uintmax_t)cap[2]);
++	sbuf_printf(sb, "CapBnd:\t%016jx\n",	(uintmax_t)LINUX_CAP_FULL);
++	sbuf_printf(sb, "CapAmb:\t%016x\n",	0);
++	sbuf_printf(sb, "NoNewPrivs:\t%d\n",	nnp);
++	sbuf_printf(sb, "Seccomp:\t%d\n",	nfilters != 0 ?
++	    LINUX_SECCOMP_MODE_FILTER : LINUX_SECCOMP_MODE_DISABLED);
++	sbuf_printf(sb, "Seccomp_filters:\t%d\n", nfilters);
++	sbuf_printf(sb, "Namespaces:\t%s%s", (nsflags & LINUX_NS_USER) != 0 ?
++	    "user " : "", (nsflags & LINUX_NS_NET) != 0 ? "net " : "");
++	if (level != 0)
++		sbuf_printf(sb, "pid(%d)", level);
++	sbuf_putc(sb, '\n');
+ 
+ 	return (0);
+ }
+@@ -1838,8 +1873,14 @@ static int
+ linprocfs_dofdescfs(PFS_FILL_ARGS)
+ {
+ 
++	/*
++	 * Not "/dev/fd": a program that has shut itself into an empty
++	 * directory (chroot) still looks at its open files through a /proc
++	 * it opened before, and from there only a way that does not start
++	 * at the root leads anywhere.
++	 */
+ 	if (p == curproc)
+-		sbuf_printf(sb, "/dev/fd");
++		sbuf_printf(sb, "../../dev/fd");
+ 	else
+ 		sbuf_printf(sb, "unknown");
+ 	return (0);
+@@ -2365,10 +2406,105 @@ linprocfs_domqueue_queues_max(PFS_FILL_ARGS)
+ /*
+  * Constructor
+  */
++/*
++ * Filler function for proc/pid/uid_map and proc/pid/gid_map: the user ids
++ * of a user namespace.  Ids are not remapped here (linux_ns.c), so the one
++ * thing that can be written is what a program that only wants a namespace
++ * writes: its own id, standing for itself.
++ */
++static int
++linprocfs_doidmap(PFS_FILL_ARGS)
++{
++	struct linux_pemuldata *pem;
++	char *s, *end;
++	u_long id[3];
++	uid_t own;
++	int i;
++
++	if (uio == NULL)
++		return (EOPNOTSUPP);
++	PROC_LOCK(p);
++	own = pn->pn_name[0] == 'u' ? p->p_ucred->cr_ruid :
++	    p->p_ucred->cr_rgid;
++	pem = SV_PROC_ABI(p) == SV_ABI_LINUX ? pem_find(p) : NULL;
++	i = pem != NULL ? pem->nsflags : 0;
++	PROC_UNLOCK(p);
++	if (uio->uio_rw == UIO_READ) {
++		if ((i & LINUX_NS_USER) != 0)
++			sbuf_printf(sb, "%10u %10u %10u\n", own, own, 1);
++		else
++			sbuf_printf(sb, "%10u %10u %10u\n", 0, 0, UINT_MAX);
++		return (0);
++	}
++	if (p != td->td_proc || (i & LINUX_NS_USER) == 0)
++		return (EPERM);
++	sbuf_trim(sb);
++	sbuf_finish(sb);
++	s = sbuf_data(sb);
++	for (i = 0; i < 3; i++) {
++		id[i] = strtoul(s, &end, 10);
++		if (end == s)
++			return (EINVAL);
++		s = end;
++	}
++	if (*s != '\0')
++		return (EINVAL);
++	if (id[0] != own || id[1] != own || id[2] != 1)
++		return (EPERM);
++	return (0);
++}
++
++/*
++ * Filler function for proc/pid/setgroups
++ */
++static int
++linprocfs_dosetgroups(PFS_FILL_ARGS)
++{
++	struct linux_pemuldata *pem;
++
++	if (uio == NULL)
++		return (EOPNOTSUPP);
++	if (uio->uio_rw == UIO_READ) {
++		PROC_LOCK(p);
++		pem = SV_PROC_ABI(p) == SV_ABI_LINUX ? pem_find(p) : NULL;
++		sbuf_printf(sb, "%s\n", pem != NULL &&
++		    (pem->nsflags & LINUX_NS_NOSETGROUPS) != 0 ? "deny" :
++		    "allow");
++		PROC_UNLOCK(p);
++		return (0);
++	}
++	pem = p == td->td_proc ? pem_find(p) : NULL;
++	if (pem == NULL || (pem->nsflags & LINUX_NS_USER) == 0)
++		return (EPERM);
++	sbuf_trim(sb);
++	sbuf_finish(sb);
++	if (strcmp(sbuf_data(sb), "deny") == 0) {
++		PROC_LOCK(p);
++		pem->nsflags |= LINUX_NS_NOSETGROUPS;
++		PROC_UNLOCK(p);
++		return (0);
++	}
++	if (strcmp(sbuf_data(sb), "allow") != 0)
++		return (EINVAL);
++	/* Once denied, it stays denied. */
++	return ((pem->nsflags & LINUX_NS_NOSETGROUPS) != 0 ? EPERM : 0);
++}
++
++/*
++ * Filler function for proc/pid/ns/...: programs look whether these are
++ * there to learn which namespaces the kernel has.
++ */
++static int
++linprocfs_dons(PFS_FILL_ARGS)
++{
++
++	return (0);
++}
++
+ static int
+ linprocfs_init(PFS_INIT_ARGS)
+ {
+-	struct pfs_node *dir, *fs, *root, *sys;
++	struct pfs_node *dir, *fs, *ns, *root, *sys;
+ 
+ 	root = pi->pi_root;
+ 
+@@ -2451,6 +2587,24 @@ linprocfs_init(PFS_INIT_ARGS)
+ 	pfs_create_file(dir, NULL, "oom_score_adj", &linprocfs_do_oom_score_adj,
+ 	    procfs_attr_rw, &procfs_candebug, NULL, PFS_RDWR);
+ 
++	pfs_create_file(dir, NULL, "uid_map", &linprocfs_doidmap,
++	    procfs_attr_rw, NULL, NULL, PFS_RDWR);
++	pfs_create_file(dir, NULL, "gid_map", &linprocfs_doidmap,
++	    procfs_attr_rw, NULL, NULL, PFS_RDWR);
++	pfs_create_file(dir, NULL, "setgroups", &linprocfs_dosetgroups,
++	    procfs_attr_rw, NULL, NULL, PFS_RDWR);
++	/* Always empty: what a sandbox makes its root directory. */
++	pfs_create_dir(dir, &ns, "fdinfo", NULL, NULL, NULL, 0);
++
++	/* /proc/<pid>/ns/... */
++	pfs_create_dir(dir, &ns, "ns", NULL, NULL, NULL, 0);
++	pfs_create_file(ns, NULL, "net", &linprocfs_dons, NULL, NULL, NULL,
++	    PFS_RD);
++	pfs_create_file(ns, NULL, "pid", &linprocfs_dons, NULL, NULL, NULL,
++	    PFS_RD);
++	pfs_create_file(ns, NULL, "user", &linprocfs_dons, NULL, NULL, NULL,
++	    PFS_RD);
++
+ 	/* /proc/<pid>/task/... */
+ 	pfs_create_dir(dir, &dir, "task", linprocfs_dotaskattr, NULL, NULL, 0);
+ 	pfs_create_file(dir, NULL, ".dummy", &linprocfs_dotaskdummy, NULL, NULL,
+diff --git a/sys/compat/linux/linux_dummy.c b/sys/compat/linux/linux_dummy.c
+index 46f98f4d..47dc756d 100644
+--- a/sys/compat/linux/linux_dummy.c
++++ b/sys/compat/linux/linux_dummy.c
+@@ -76,7 +76,6 @@ DUMMY(request_key);
+ DUMMY(keyctl);
+ /* Linux 2.6.16: */
+ DUMMY(migrate_pages);
+-DUMMY(unshare);
+ /* Linux 2.6.17: */
+ DUMMY(tee);
+ DUMMY(vmsplice);
+diff --git a/sys/compat/linux/linux_emul.c b/sys/compat/linux/linux_emul.c
+index e5ab5180..05e92313 100644
+--- a/sys/compat/linux/linux_emul.c
++++ b/sys/compat/linux/linux_emul.c
+@@ -44,7 +44,9 @@
+ #include <compat/linux/linux_emul.h>
+ #include <compat/linux/linux_mib.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
+ #include <compat/linux/linux_persona.h>
++#include <compat/linux/linux_seccomp.h>
+ #include <compat/linux/linux_util.h>
+ 
+ #if BYTE_ORDER == LITTLE_ENDIAN
+@@ -139,7 +141,9 @@ linux_proc_init(struct thread *td, struct thread *newtd, bool init_thread)
+ 	struct linux_emuldata *em;
+ 	struct linux_pemuldata *pem;
+ 	struct proc *p;
++	bool inherits;
+ 
++	pem = NULL;
+ 	if (newtd != NULL) {
+ 		p = newtd->td_proc;
+ 
+@@ -157,9 +161,36 @@ linux_proc_init(struct thread *td, struct thread *newtd, bool init_thread)
+ 
+ 			pem = malloc(sizeof(*pem), M_LINUX, M_WAITOK | M_ZERO);
+ 			sx_init(&pem->pem_sx, "lpemlk");
+-			p->p_emuldata = pem;
+ 		}
++		/*
++		 * Both records are filled before anyone can find them, and
++		 * then stored under the lock others look at them with, so
++		 * that nobody sees one half made.
++		 *
++		 * Seccomp filters are inherited.  A thread gets them again
++		 * once it is linked into the process (linux_clone_thread),
++		 * so that none added to all threads meanwhile is missed.
++		 * So are capabilities, and a process is where its maker is.
++		 */
++		inherits = td != newtd &&
++		    SV_PROC_ABI(td->td_proc) == SV_ABI_LINUX;
++		if (inherits) {
++			PROC_LOCK(td->td_proc);
++			linux_seccomp_inherit(em_find(td), em);
++			em->cap_eff = em_find(td)->cap_eff;
++			em->cap_perm = em_find(td)->cap_perm;
++			em->cap_inh = em_find(td)->cap_inh;
++			if (!init_thread)
++				linux_ns_inherit(pem_find(td->td_proc), pem);
++			PROC_UNLOCK(td->td_proc);
++		}
++		PROC_LOCK(p);
++		if (!init_thread)
++			p->p_emuldata = pem;
+ 		newtd->td_emuldata = em;
++		PROC_UNLOCK(p);
++		if (inherits && !init_thread)
++			linux_ns_joined(p, pem);
+ 
+ 		linux_set_default_openfiles(td, p);
+ 		linux_set_default_stacksize(td, p);
+@@ -178,6 +209,10 @@ linux_proc_init(struct thread *td, struct thread *newtd, bool init_thread)
+ 		em->robust_futexes = NULL;
+ 		em->child_clear_tid = NULL;
+ 		em->child_set_tid = NULL;
++		/* As in Linux for a user that is not root: none survive execve. */
++		PROC_LOCK(p);
++		em->cap_eff = em->cap_perm = em->cap_inh = 0;
++		PROC_UNLOCK(p);
+ 
+ 		pem = pem_find(p);
+ 		KASSERT(pem != NULL, ("proc_init: proc emuldata not found.\n"));
+@@ -202,8 +237,12 @@ linux_on_exit(struct proc *p)
+ 		return;
+ 	(p->p_sysent->sv_thread_detach)(td);
+ 
++	/* Locked: others look at it under this lock (linux_ns.c). */
++	PROC_LOCK(p);
+ 	p->p_emuldata = NULL;
++	PROC_UNLOCK(p);
+ 
++	linux_ns_exit(p, pem);
+ 	sx_destroy(&pem->pem_sx);
+ 	free(pem, M_LINUX);
+ }
+@@ -245,8 +284,27 @@ linux_common_execve(struct thread *td, struct image_args *eargs)
+ 		pem = pem_find(p);
+ 		KASSERT(pem != NULL, ("proc_exec: proc pemuldata not found.\n"));
+ 		p->p_emuldata = NULL;
++		/*
++		 * A filtered program that turns itself into a FreeBSD program
++		 * would leave its filters behind, since they only watch Linux
++		 * system calls: it ends here instead.  The same for one in a
++		 * namespace (linux_ns.c).
++		 */
++		if (em->seccomp != NULL || linux_ns_confined(pem)) {
++			linux_msg(td, "exec of a FreeBSD program under a "
++			    "seccomp filter or in a namespace, killed");
++			kern_psignal(p, SIGKILL);
++		}
+ 		PROC_UNLOCK(p);
+ 
++		/*
++		 * For a pid namespace this is how its process ends: if it
++		 * was process 1, everything in the namespace ends with it,
++		 * as it would have had the process got as far as exiting as
++		 * a Linux program (linux_on_exit).
++		 */
++		linux_ns_exit(p, pem);
++		linux_seccomp_free(em);
+ 		free(em, M_LINUX);
+ 		free(pem, M_LINUX);
+ 	}
+@@ -317,14 +375,24 @@ void
+ linux_thread_dtor(struct thread *td)
+ {
+ 	struct linux_emuldata *em;
++	struct proc *p;
+ 
+ 	em = em_find(td);
+ 	if (em == NULL)
+ 		return;
+-	td->td_emuldata = NULL;
++	/* Locked: /proc/pid/status looks at it under this lock. */
++	p = td->td_proc;
++	if (PROC_LOCKED(p))
++		td->td_emuldata = NULL;
++	else {
++		PROC_LOCK(p);
++		td->td_emuldata = NULL;
++		PROC_UNLOCK(p);
++	}
+ 
+ 	LINUX_CTR1(thread_dtor, "thread(%d)", em->em_tid);
+ 
++	linux_seccomp_free(em);
+ 	free(em, M_LINUX);
+ }
+ 
+@@ -338,14 +406,15 @@ linux_schedtail(struct thread *td)
+ 	int error __unused;
+ #endif
+ 	int *child_set_tid;
++	pid_t tid;
+ 
+ 	em = em_find(td);
+ 	KASSERT(em != NULL, ("linux_schedtail: thread emuldata not found.\n"));
+ 	child_set_tid = em->child_set_tid;
+ 
+ 	if (child_set_tid != NULL) {
+-		error = copyout(&em->em_tid, child_set_tid,
+-		    sizeof(em->em_tid));
++		tid = linux_ns_pid_out(td, em->em_tid);
++		error = copyout(&tid, child_set_tid, sizeof(tid));
+ 		LINUX_CTR4(schedtail, "thread(%d) %p stored %d error %d",
+ 		    td->td_tid, child_set_tid, em->em_tid, error);
+ 	} else
+diff --git a/sys/compat/linux/linux_emul.h b/sys/compat/linux/linux_emul.h
+index 2e551d3f..c7cd4d43 100644
+--- a/sys/compat/linux/linux_emul.h
++++ b/sys/compat/linux/linux_emul.h
+@@ -44,6 +44,12 @@ struct linux_emuldata {
+ 	int	em_tid;			/* thread id */
+ 
+ 	struct	linux_robust_list_head	*robust_futexes;
++
++	struct	linux_seccomp_filter	*seccomp;	/* newest filter, see linux_seccomp.c */
++
++	uint64_t	cap_eff;	/* Linux capabilities, see linux_ns.c */
++	uint64_t	cap_perm;
++	uint64_t	cap_inh;
+ };
+ 
+ struct linux_emuldata	*em_find(struct thread *);
+@@ -70,6 +76,9 @@ struct linux_pemuldata {
+ 	uint32_t	oom_score_adj;	/* /proc/self/oom_score_adj */
+ 	uint32_t	so_timestamp;	/* requested timeval */
+ 	uint32_t	so_timestampns;	/* requested timespec */
++
++	struct linux_pidns *pidns;	/* pid namespace, NULL: none; linux_ns.c */
++	int		nsflags;	/* LINUX_NS_* */
+ };
+ 
+ #define	LINUX_PEM_XLOCK(p)	sx_xlock(&(p)->pem_sx)
+diff --git a/sys/compat/linux/linux_file.c b/sys/compat/linux/linux_file.c
+index 86c96a00..aff834b3 100644
+--- a/sys/compat/linux/linux_file.c
++++ b/sys/compat/linux/linux_file.c
+@@ -59,6 +59,9 @@
+ #include <compat/linux/linux_misc.h>
+ #include <compat/linux/linux_util.h>
+ #include <compat/linux/linux_file.h>
++#include <compat/linux/linux_ns.h>
++
++#include <sys/mman.h>
+ 
+ static int	linux_common_open(struct thread *, int, const char *, int, int,
+ 		    enum uio_seg);
+@@ -154,6 +157,42 @@ linux_common_openflags(int l_flags)
+ 	return (bsd_flags);
+ }
+ 
++/*
++ * open(2) of /proc/self/fd/N where N is memory made by memfd_create(2).
++ * FreeBSD (fdescfs) hands out the very open file that N is, with the access
++ * that one has, which it has made sure is no less than what is asked for.
++ * Linux opens the memory anew with the access asked for, and a program that
++ * asks for a read-only one in order to give it away counts on getting that.
++ * open(2) comes back with an open shared memory object in no other case.
++ */
++static int
++linux_open_shm_anew(struct thread *td, int fd, int bsd_flags)
++{
++	struct file *fp, *nfp;
++	int error, fflags, nfd;
++
++	if (fget(td, fd, &cap_no_rights, &fp) != 0)
++		return (0);
++	fflags = FFLAGS(bsd_flags & O_ACCMODE) & (FREAD | FWRITE);
++	if (fp->f_type != DTYPE_SHM || fp->f_ops != &shm_ops ||
++	    (fp->f_flag & (FREAD | FWRITE)) == fflags) {
++		fdrop(fp, td);
++		return (0);
++	}
++	error = falloc_noinstall(td, &nfp);
++	if (error == 0) {
++		finit(nfp, fflags, DTYPE_SHM, shm_hold(fp->f_data), &shm_ops);
++		(void)kern_close(td, fd);
++		error = finstall(td, nfp, &nfd, bsd_flags & O_CLOEXEC, NULL);
++		fdrop(nfp, td);
++		if (error == 0)
++			td->td_retval[0] = nfd;
++	} else
++		(void)kern_close(td, fd);
++	fdrop(fp, td);
++	return (error);
++}
++
+ static int
+ linux_common_open(struct thread *td, int dirfd, const char *path, int l_flags,
+     int mode, enum uio_seg seg)
+@@ -170,6 +209,9 @@ linux_common_open(struct thread *td, int dirfd, const char *path, int l_flags,
+ 			error = ELOOP;
+ 		goto done;
+ 	}
++	error = linux_open_shm_anew(td, td->td_retval[0], bsd_flags);
++	if (error != 0)
++		goto done;
+ 	if (p->p_flag & P_CONTROLT)
+ 		goto done;
+ 	if (bsd_flags & O_NOCTTY)
+@@ -1053,10 +1095,13 @@ linux_pread(struct thread *td, struct linux_pread_args *uap)
+ 
+ 	error = kern_pread(td, uap->fd, uap->buf, uap->nbyte, offset);
+ 	if (error == 0) {
+-		/* This seems to violate POSIX but Linux does it. */
+-		error = fgetvp(td, uap->fd, &cap_pread_rights, &vp);
+-		if (error != 0)
+-			return (error);
++		/*
++		 * This seems to violate POSIX but Linux does it.  Only a
++		 * vnode can be a directory: what was read from anything
++		 * else (memory from memfd_create(2), say) stands.
++		 */
++		if (fgetvp(td, uap->fd, &cap_pread_rights, &vp) != 0)
++			return (0);
+ 		if (vp->v_type == VDIR)
+ 			error = EISDIR;
+ 		vrele(vp);
+@@ -1382,6 +1427,7 @@ fcntl_common(struct thread *td, struct linux_fcntl_args *args)
+ 	struct pipe *fpipe;
+ 	struct file *fp;
+ 	long arg;
++	pid_t owner;
+ 	int error, result;
+ 
+ 	switch (args->cmd) {
+@@ -1474,7 +1520,11 @@ fcntl_common(struct thread *td, struct linux_fcntl_args *args)
+ 		     (intptr_t)&bsd_flock));
+ 
+ 	case LINUX_F_GETOWN:
+-		return (kern_fcntl(td, args->fd, F_GETOWN, 0));
++		error = kern_fcntl(td, args->fd, F_GETOWN, 0);
++		if (error == 0 && (int)td->td_retval[0] > 0)
++			td->td_retval[0] = linux_ns_pid_out(td,
++			    td->td_retval[0]);
++		return (error);
+ 
+ 	case LINUX_F_SETOWN:
+ 		/*
+@@ -1492,7 +1542,11 @@ fcntl_common(struct thread *td, struct linux_fcntl_args *args)
+ 		}
+ 		fdrop(fp, td);
+ 
+-		return (kern_fcntl(td, args->fd, F_SETOWN, args->arg));
++		owner = args->arg;
++		error = linux_ns_owner(td, &owner);
++		if (error != 0)
++			return (error);
++		return (kern_fcntl(td, args->fd, F_SETOWN, owner));
+ 
+ 	case LINUX_F_DUPFD_CLOEXEC:
+ 		return (kern_fcntl(td, args->fd, F_DUPFD_CLOEXEC, args->arg));
+diff --git a/sys/compat/linux/linux_fork.c b/sys/compat/linux/linux_fork.c
+index 69c3998b..b1d02662 100644
+--- a/sys/compat/linux/linux_fork.c
++++ b/sys/compat/linux/linux_fork.c
+@@ -58,6 +58,8 @@
+ #include <compat/linux/linux_futex.h>
+ #include <compat/linux/linux_mib.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_seccomp.h>
+ #include <compat/linux/linux_util.h>
+ 
+ #ifdef LINUX_LEGACY_SYSCALLS
+@@ -163,6 +165,10 @@ linux_clone_proc(struct thread *td, struct l_clone_args *args)
+ 	if (args->flags & LINUX_CLONE_VFORK)
+ 		ff |= RFPPWAIT;
+ 
++	error = linux_ns_clone_check(td, args->flags);
++	if (error != 0)
++		return (error);
++
+ 	bzero(&fr, sizeof(fr));
+ 	fr.fr_flags = ff;
+ 	fr.fr_flags2 = f2;
+@@ -175,6 +181,7 @@ linux_clone_proc(struct thread *td, struct l_clone_args *args)
+ 
+ 	/* create the emuldata */
+ 	linux_proc_init(td, td2, false);
++	linux_ns_clone_child(td, td2, args->flags);
+ 
+ 	em = em_find(td2);
+ 	KASSERT(em != NULL, ("clone_proc: emuldata not found.\n"));
+@@ -306,6 +313,8 @@ linux_clone_thread(struct thread *td, struct l_clone_args *args)
+ 	PROC_LOCK(p);
+ 	p->p_flag |= P_HADTHREADS;
+ 	thread_link(newtd, p);
++	/* Now that it is counted among the threads: see linux_proc_init. */
++	linux_seccomp_inherit(em_find(td), em);
+ 	bcopy(p->p_comm, newtd->td_name, sizeof(newtd->td_name));
+ 
+ 	thread_lock(td);
+@@ -490,6 +499,13 @@ linux_exit(struct thread *td, struct linux_exit_args *args)
+ 	return (0);
+ }
+ 
++int
++linux_unshare(struct thread *td, struct linux_unshare_args *args)
++{
++
++	return (linux_ns_unshare(td, args->flags));
++}
++
+ int
+ linux_set_tid_address(struct thread *td, struct linux_set_tid_address_args *args)
+ {
+@@ -500,7 +516,7 @@ linux_set_tid_address(struct thread *td, struct linux_set_tid_address_args *args
+ 
+ 	em->child_clear_tid = args->tidptr;
+ 
+-	td->td_retval[0] = em->em_tid;
++	td->td_retval[0] = linux_ns_pid_out(td, em->em_tid);
+ 
+ 	LINUX_CTR3(set_tid_address, "tidptr(%d) %p, returns %d",
+ 	    em->em_tid, args->tidptr, td->td_retval[0]);
+diff --git a/sys/compat/linux/linux_ioctl.c b/sys/compat/linux/linux_ioctl.c
+index f6c239b0..5d7b76e0 100644
+--- a/sys/compat/linux/linux_ioctl.c
++++ b/sys/compat/linux/linux_ioctl.c
+@@ -71,6 +71,7 @@
+ #include <compat/linux/linux_common.h>
+ #include <compat/linux/linux_ioctl.h>
+ #include <compat/linux/linux_mib.h>
++#include <compat/linux/linux_ns.h>
+ #include <compat/linux/linux_socket.h>
+ #include <compat/linux/linux_time.h>
+ #include <compat/linux/linux_util.h>
+@@ -2443,6 +2444,29 @@ linux_ioctl_socket_ifreq(struct thread *td, int fd, u_int cmd,
+  * Socket related ioctls
+  */
+ 
++/*
++ * FIOSETOWN and SIOCSPGRP: who is to be signalled about an open file.  The
++ * number is fetched once, asked about (linux_ns_owner), and handed on from
++ * here, so that it cannot change between the two.
++ */
++static int
++linux_ioctl_setown(struct thread *td, struct linux_ioctl_args *args,
++    u_long cmd)
++{
++	pid_t owner;
++	int error, pgid;
++
++	error = copyin((void *)args->arg, &pgid, sizeof(pgid));
++	if (error != 0)
++		return (error);
++	owner = pgid;
++	error = linux_ns_owner(td, &owner);
++	if (error != 0)
++		return (error);
++	pgid = owner;
++	return (kern_ioctl(td, args->fd, cmd, (caddr_t)&pgid));
++}
++
+ static int
+ linux_ioctl_socket(struct thread *td, struct linux_ioctl_args *args)
+ {
+@@ -2475,13 +2499,11 @@ linux_ioctl_socket(struct thread *td, struct linux_ioctl_args *args)
+ 
+ 	switch (args->cmd) {
+ 	case LINUX_FIOSETOWN:
+-		args->cmd = FIOSETOWN;
+-		error = sys_ioctl(td, (struct ioctl_args *)args);
++		error = linux_ioctl_setown(td, args, FIOSETOWN);
+ 		break;
+ 
+ 	case LINUX_SIOCSPGRP:
+-		args->cmd = SIOCSPGRP;
+-		error = sys_ioctl(td, (struct ioctl_args *)args);
++		error = linux_ioctl_setown(td, args, SIOCSPGRP);
+ 		break;
+ 
+ 	case LINUX_FIOGETOWN:
+diff --git a/sys/compat/linux/linux_misc.c b/sys/compat/linux/linux_misc.c
+index 604453e4..eec0714f 100644
+--- a/sys/compat/linux/linux_misc.c
++++ b/sys/compat/linux/linux_misc.c
+@@ -84,6 +84,8 @@
+ #include <compat/linux/linux_util.h>
+ #include <compat/linux/linux_emul.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_seccomp.h>
+ 
+ int stclohz;				/* Statistics clock frequency */
+ 
+@@ -790,6 +792,8 @@ linux_wait4(struct thread *td, struct linux_wait4_args *args)
+ 	/* -INT_MIN is not defined. */
+ 	if (args->pid == INT_MIN)
+ 		return (ESRCH);
++	if (args->pid == 1)
++		args->pid = linux_ns_pid_in(td, args->pid);
+ 
+ 	options = 0;
+ 	linux_to_bsd_waitopts(args->options, &options);
+@@ -844,6 +848,7 @@ linux_waitid(struct thread *td, struct linux_waitid_args *args)
+ 	case LINUX_P_PID:
+ 		if (args->id <= 0)
+ 			return (EINVAL);
++		id = linux_ns_pid_in(td, id);
+ 		idtype = P_PID;
+ 		break;
+ 	case LINUX_P_PGID:
+@@ -1040,6 +1045,9 @@ linux_setgroups(struct thread *td, struct linux_setgroups_args *args)
+ 	int error;
+ 	struct proc *p;
+ 
++	/* "deny" was written to /proc/self/setgroups (linprocfs). */
++	if ((pem_find(td->td_proc)->nsflags & LINUX_NS_NOSETGROUPS) != 0)
++		return (EPERM);
+ 	if (ngrp < 0 || ngrp > ngroups_max)
+ 		return (EINVAL);
+ 	linux_gidset = malloc(ngrp * sizeof(*linux_gidset), M_LINUX, M_WAITOK);
+@@ -1455,7 +1463,7 @@ int
+ linux_getpid(struct thread *td, struct linux_getpid_args *args)
+ {
+ 
+-	td->td_retval[0] = td->td_proc->p_pid;
++	td->td_retval[0] = linux_ns_pid_out(td, td->td_proc->p_pid);
+ 
+ 	return (0);
+ }
+@@ -1468,7 +1476,7 @@ linux_gettid(struct thread *td, struct linux_gettid_args *args)
+ 	em = em_find(td);
+ 	KASSERT(em != NULL, ("gettid: emuldata not found.\n"));
+ 
+-	td->td_retval[0] = em->em_tid;
++	td->td_retval[0] = linux_ns_pid_out(td, em->em_tid);
+ 
+ 	return (0);
+ }
+@@ -1477,7 +1485,9 @@ int
+ linux_getppid(struct thread *td, struct linux_getppid_args *args)
+ {
+ 
+-	td->td_retval[0] = kern_getppid(td);
++	/* The parent of the first process of a pid namespace is outside it. */
++	td->td_retval[0] = linux_ns_is_init(td) ? 0 :
++	    linux_ns_pid_out(td, kern_getppid(td));
+ 	return (0);
+ }
+ 
+@@ -1501,7 +1511,7 @@ int
+ linux_getsid(struct thread *td, struct linux_getsid_args *args)
+ {
+ 
+-	return (kern_getsid(td, args->pid));
++	return (kern_getsid(td, linux_ns_pid_in(td, args->pid)));
+ }
+ 
+ int
+@@ -1572,6 +1582,7 @@ linux_capget(struct thread *td, struct linux_capget_args *uap)
+ {
+ 	struct l_user_cap_header luch;
+ 	struct l_user_cap_data lucd[2];
++	struct linux_emuldata *em;
+ 	int error, u32s;
+ 
+ 	if (uap->hdrp == NULL)
+@@ -1597,17 +1608,22 @@ linux_capget(struct thread *td, struct linux_capget_args *uap)
+ 		return (EINVAL);
+ 	}
+ 
+-	if (luch.pid)
++	if (luch.pid != 0 && linux_ns_pid_in(td, luch.pid) != td->td_proc->p_pid)
+ 		return (EPERM);
+ 
+ 	if (uap->datap) {
+ 		/*
+-		 * The current implementation doesn't support setting
+-		 * a capability (it's essentially a stub) so indicate
+-		 * that no capabilities are currently set or available
+-		 * to request.
++		 * Only a thread in a user namespace of its own has any, and
++		 * they are worth what linux_ns.c says.
+ 		 */
+-		memset(&lucd, 0, u32s * sizeof(lucd[0]));
++		em = em_find(td);
++		memset(&lucd, 0, sizeof(lucd));
++		lucd[0].effective = (uint32_t)em->cap_eff;
++		lucd[0].permitted = (uint32_t)em->cap_perm;
++		lucd[0].inheritable = (uint32_t)em->cap_inh;
++		lucd[1].effective = (uint32_t)(em->cap_eff >> 32);
++		lucd[1].permitted = (uint32_t)(em->cap_perm >> 32);
++		lucd[1].inheritable = (uint32_t)(em->cap_inh >> 32);
+ 		error = copyout(&lucd, uap->datap, u32s * sizeof(lucd[0]));
+ 	}
+ 
+@@ -1619,7 +1635,7 @@ linux_capset(struct thread *td, struct linux_capset_args *uap)
+ {
+ 	struct l_user_cap_header luch;
+ 	struct l_user_cap_data lucd[2];
+-	int error, i, u32s;
++	int error, u32s;
+ 
+ 	if (uap->hdrp == NULL || uap->datap == NULL)
+ 		return (EFAULT);
+@@ -1644,27 +1660,44 @@ linux_capset(struct thread *td, struct linux_capset_args *uap)
+ 		return (EINVAL);
+ 	}
+ 
+-	if (luch.pid)
++	if (luch.pid != 0 && linux_ns_pid_in(td, luch.pid) != td->td_proc->p_pid)
+ 		return (EPERM);
+ 
++	memset(&lucd, 0, sizeof(lucd));
+ 	error = copyin(uap->datap, &lucd, u32s * sizeof(lucd[0]));
+ 	if (error != 0)
+ 		return (error);
+ 
+-	/* We currently don't support setting any capabilities. */
+-	for (i = 0; i < u32s; i++) {
+-		if (lucd[i].effective || lucd[i].permitted ||
+-		    lucd[i].inheritable) {
+-			linux_msg(td,
+-			    "capset[%d] effective=0x%x, permitted=0x%x, "
+-			    "inheritable=0x%x is not implemented", i,
+-			    (int)lucd[i].effective, (int)lucd[i].permitted,
+-			    (int)lucd[i].inheritable);
+-			return (EPERM);
+-		}
+-	}
++	/* Capabilities can be given up; there are none to gain (linux_ns.c). */
++	return (linux_ns_capset(td,
++	    lucd[0].effective | (uint64_t)lucd[1].effective << 32,
++	    lucd[0].permitted | (uint64_t)lucd[1].permitted << 32,
++	    lucd[0].inheritable | (uint64_t)lucd[1].inheritable << 32));
++}
+ 
+-	return (0);
++/* struct sock_fprog, as a Linux program of this ABI passes it. */
++struct l_sock_fprog {
++	l_ushort	len;
++	l_uintptr_t	filter;
++};
++
++static int
++linux_seccomp_install(struct thread *td, const void *ufprog, u_long flags)
++{
++	struct l_sock_fprog fprog;
++	int error;
++
++	/* Filters are run for 64 bit programs only: see linux32_sysvec.c. */
++	if (SV_PROC_FLAG(td->td_proc, SV_ILP32))
++		return (EINVAL);
++	/* In this order: programs probe for flags with a null pointer. */
++	if ((flags & ~LINUX_SECCOMP_FILTER_FLAGS_OK) != 0)
++		return (EINVAL);
++	error = copyin(ufprog, &fprog, sizeof(fprog));
++	if (error != 0)
++		return (error);
++	return (linux_seccomp_set_filter(td, fprog.len, PTRIN(fprog.filter),
++	    flags));
+ }
+ 
+ int
+@@ -1784,12 +1817,14 @@ linux_prctl(struct thread *td, struct linux_prctl_args *args)
+ 		    strlen(comm) + 1);
+ 		break;
+ 	case LINUX_PR_GET_SECCOMP:
++		td->td_retval[0] = linux_seccomp_mode(td);
++		return (0);
+ 	case LINUX_PR_SET_SECCOMP:
+-		/*
+-		 * Same as returned by Linux without CONFIG_SECCOMP enabled.
+-		 */
+-		error = EINVAL;
+-		break;
++		/* Strict mode (read, write, exit only) is not offered. */
++		if (args->arg2 != LINUX_SECCOMP_MODE_FILTER)
++			return (EINVAL);
++		return (linux_seccomp_install(td,
++		    (const void *)(uintptr_t)args->arg3, 0));
+ 	case LINUX_PR_CAPBSET_READ:
+ #if 0
+ 		/*
+@@ -1809,11 +1844,28 @@ linux_prctl(struct thread *td, struct linux_prctl_args *args)
+ 		return (kern_procctl(td, P_PID, 0, PROC_REAP_ACQUIRE,
+ 		    NULL));
+ 	case LINUX_PR_SET_NO_NEW_PRIVS:
+-		arg = args->arg2 == 1 ?
+-		    PROC_NO_NEW_PRIVS_ENABLE : PROC_NO_NEW_PRIVS_DISABLE;
++		/*
++		 * It is the whole process that can gain no privilege from
++		 * here on, where in Linux it is the thread and those it
++		 * makes.
++		 */
++		if (args->arg2 != 1 || args->arg3 != 0 || args->arg4 != 0 ||
++		    args->arg5 != 0)
++			return (EINVAL);
++		arg = PROC_NO_NEW_PRIVS_ENABLE;
+ 		error = kern_procctl(td, P_PID, p->p_pid,
+ 		    PROC_NO_NEW_PRIVS_CTL, &arg);
+ 		break;
++	case LINUX_PR_GET_NO_NEW_PRIVS:
++		if (args->arg2 != 0 || args->arg3 != 0 || args->arg4 != 0 ||
++		    args->arg5 != 0)
++			return (EINVAL);
++		error = kern_procctl(td, P_PID, p->p_pid,
++		    PROC_NO_NEW_PRIVS_STATUS, &arg);
++		if (error != 0)
++			return (error);
++		td->td_retval[0] = arg == PROC_NO_NEW_PRIVS_ENABLE;
++		return (0);
+ 	case LINUX_PR_SET_PTRACER:
+ 		linux_msg(td, "unsupported prctl PR_SET_PTRACER");
+ 		error = EINVAL;
+@@ -2059,7 +2111,7 @@ linux_prlimit64(struct thread *td, struct linux_prlimit64_args *args)
+ 		p = td->td_proc;
+ 		PHOLD(p);
+ 	} else {
+-		error = pget(args->pid, flags, &p);
++		error = pget(linux_ns_pid_in(td, args->pid), flags, &p);
+ 		if (error != 0)
+ 			return (error);
+ 		exec_blocked = true;
+@@ -2404,6 +2456,10 @@ linux_tdfind(struct thread *td, lwpid_t tid, pid_t pid)
+ 	struct thread *tdt;
+ 	struct proc *p;
+ 
++	if (tid == 1)
++		tid = linux_ns_pid_in(td, tid);
++	if (pid == 1)
++		pid = linux_ns_pid_in(td, pid);
+ 	tdt = NULL;
+ 	if (tid == 0 || tid == td->td_tid) {
+ 		if (pid != -1 && td->td_proc->p_pid != pid)
+@@ -2595,14 +2651,23 @@ linux_poll(struct thread *td, struct linux_poll_args *args)
+ int
+ linux_seccomp(struct thread *td, struct linux_seccomp_args *args)
+ {
++	uint32_t action;
++	int error;
+ 
+ 	switch (args->op) {
++	case LINUX_SECCOMP_SET_MODE_FILTER:
++		return (linux_seccomp_install(td, args->uargs, args->flags));
+ 	case LINUX_SECCOMP_GET_ACTION_AVAIL:
+-		return (EOPNOTSUPP);
++		if (args->flags != 0)
++			return (EINVAL);
++		error = copyin(args->uargs, &action, sizeof(action));
++		if (error != 0)
++			return (error);
++		return (linux_seccomp_action_avail(action));
+ 	default:
+ 		/*
+-		 * Ignore unknown operations, just like Linux kernel built
+-		 * without CONFIG_SECCOMP.
++		 * Strict mode and listeners are not offered; unknown
++		 * operations are refused as Linux refuses them.
+ 		 */
+ 		return (EINVAL);
+ 	}
+@@ -2799,7 +2864,7 @@ linux_ioprio_get(struct thread *td, struct linux_ioprio_get_args *args)
+ 			if (td1 != NULL)
+ 				p = td1->td_proc;
+ 		} else
+-			p = pfind(args->who);
++			p = pfind(linux_ns_pid_in(td, args->who));
+ 		if (p == NULL)
+ 			return (ESRCH);
+ 		if ((error = p_cansee(td, p))) {
+@@ -2903,7 +2968,7 @@ linux_ioprio_set(struct thread *td, struct linux_ioprio_set_args *args)
+ 			if (td1 != NULL)
+ 				p = td1->td_proc;
+ 		} else
+-			p = pfind(args->who);
++			p = pfind(linux_ns_pid_in(td, args->who));
+ 		if (p == NULL)
+ 			return (ESRCH);
+ 		if ((error = p_cansched(td, p))) {
+@@ -3117,8 +3182,8 @@ linux_kcmp(struct thread *td, struct linux_kcmp_args *args)
+ 		return (EINVAL);
+ 	}
+ 
+-	return (kern_kcmp(td, args->pid1, args->pid2, type, args->idx1,
+-	    args->idx));
++	return (kern_kcmp(td, linux_ns_pid_in(td, args->pid1),
++	    linux_ns_pid_in(td, args->pid2), type, args->idx1, args->idx));
+ }
+ 
+ MODULE_DEPEND(linux, mqueuefs, 1, 1, 1);
+diff --git a/sys/compat/linux/linux_misc.h b/sys/compat/linux/linux_misc.h
+index 1beab540..94c15aa2 100644
+--- a/sys/compat/linux/linux_misc.h
++++ b/sys/compat/linux/linux_misc.h
+@@ -59,6 +59,7 @@
+ #define	LINUX_PR_CAPBSET_READ	23
+ #define LINUX_PR_SET_CHILD_SUBREAPER 36
+ #define	LINUX_PR_SET_NO_NEW_PRIVS	38
++#define	LINUX_PR_GET_NO_NEW_PRIVS	39
+ #define	LINUX_PR_SET_PTRACER	1499557217
+ #define	LINUX_PR_SET_VMA	1398164801
+ #define	LINUX_PR_SET_VMA_ANON_NAME	0
+diff --git a/sys/compat/linux/linux_ns.c b/sys/compat/linux/linux_ns.c
+new file mode 100644
+index 00000000..30dabe3a
+--- /dev/null
++++ b/sys/compat/linux/linux_ns.c
+@@ -0,0 +1,600 @@
++/*-
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Copyright (c) 2026 Tim Bennett (PangeaHillsBSD)
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/file.h>
++#include <sys/filedesc.h>
++#include <sys/imgact.h>
++#include <sys/jail.h>
++#include <sys/kernel.h>
++#include <sys/lock.h>
++#include <sys/malloc.h>
++#include <sys/module.h>
++#include <sys/mutex.h>
++#include <sys/priv.h>
++#include <sys/proc.h>
++#include <sys/refcount.h>
++#include <sys/signalvar.h>
++#include <sys/smr.h>
++#include <sys/socket.h>
++#include <sys/sx.h>
++#include <sys/sysctl.h>
++#include <sys/sysent.h>
++#include <sys/vnode.h>
++
++#include <security/mac/mac_policy.h>
++
++/* For the types in linux_fork.h, of which only the clone flags are used. */
++#include <machine/../linux/linux.h>
++
++#include <compat/linux/linux_emul.h>
++#include <compat/linux/linux_fork.h>
++#include <compat/linux/linux_mib.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_util.h>
++
++/*
++ * A pid namespace.  Which one a process is in is settled before it first
++ * runs and never changes, and a namespace holds the one it was made in, so
++ * the line from a process up to the top can be walked without a lock by
++ * anyone who knows the process is not being freed.
++ *
++ * Who may touch what, here and in the per-process and per-thread records
++ * (struct linux_pemuldata, struct linux_emuldata):
++ *
++ * - level and parent never change once the namespace can be found.
++ * - init_pid is written twice: before the namespace can be found, and once
++ *   more, to NO_PID, by its process 1 as that ends.  It is read anywhere,
++ *   without a lock, through LINUX_PIDNS_INIT, and the two sides of an ending
++ *   namespace and a process being added to it find each other by the order
++ *   of their stores and loads (linux_ns_joined, linux_ns_exit).
++ * - pem->pidns is written with the process locked, and only before the
++ *   process first runs or once it can no longer be found (it ends, or has
++ *   become a FreeBSD program).  The process itself reads it without the
++ *   lock, everyone else with the process locked.
++ * - pem->nsflags only ever gains bits, with the process locked.  It is read
++ *   without the lock where a moment's old answer is as good (a bit that is
++ *   being set by another thread of the same process right now), with it
++ *   where several bits are shown together.
++ * - em->cap_eff, cap_perm and cap_inh belong to their thread, which alone
++ *   writes them, all three together and with the process locked, and reads
++ *   them without; everyone else reads them with the process locked.
++ */
++struct linux_pidns {
++	u_int			refs;
++	int			level;
++	pid_t			init_pid;	/* its process 1; NO_PID once ended */
++	struct linux_pidns	*parent;
++};
++
++#define	LINUX_PIDNS_INIT(ns)						\
++	((pid_t)atomic_load_int((u_int *)&(ns)->init_pid))
++#define	LINUX_PIDNS_ENDED(ns)	(LINUX_PIDNS_INIT(ns) == NO_PID)
++
++VFS_SMR_DECLARE;
++
++static MALLOC_DEFINE(M_LINUX_NS, "linux_ns", "Linux namespaces");
++
++/* For programs and installers to ask whether this kernel has all of this. */
++static int linux_sandbox = 1;
++SYSCTL_INT(_compat_linux, OID_AUTO, sandbox, CTLFLAG_RD, &linux_sandbox, 0,
++    "Linux programs can sandbox themselves: seccomp filters and the user, "
++    "pid and net namespaces (version)");
++
++/*
++ * A sandbox shuts itself into an empty directory while it holds directories
++ * open.  FreeBSD allows neither to a program without privilege, and the two
++ * settings that do (security.bsd.unprivileged_chroot=1 and
++ * kern.chroot_allow_open_directories=2) do it for every program.  Unless
++ * this is set, every program but such a sandbox is held to what FreeBSD
++ * does without the two settings: see linux_ns_check_chroot.
++ */
++static int linux_sandbox_chroot_any = 0;
++SYSCTL_INT(_compat_linux, OID_AUTO, sandbox_chroot_any, CTLFLAG_RWTUN,
++    &linux_sandbox_chroot_any, 0,
++    "security.bsd.unprivileged_chroot and kern.chroot_allow_open_directories "
++    "hold for every program, not only for a Linux program in a user namespace");
++
++static void
++linux_pidns_drop(struct linux_pidns *ns)
++{
++	struct linux_pidns *parent;
++
++	while (ns != NULL && refcount_release(&ns->refs)) {
++		parent = ns->parent;
++		free(ns, M_LINUX_NS);
++		ns = parent;
++	}
++}
++
++static struct linux_pidns *
++linux_ns_of(struct thread *td)
++{
++	struct linux_pemuldata *pem;
++
++	pem = pem_find(td->td_proc);
++	return (pem != NULL ? pem->pidns : NULL);
++}
++
++/* True when "ns" is "top" or was made, however far down, inside it. */
++static bool
++linux_pidns_within(const struct linux_pidns *ns, const struct linux_pidns *top)
++{
++
++	for (; ns != NULL; ns = ns->parent)
++		if (ns == top)
++			return (true);
++	return (false);
++}
++
++bool
++linux_ns_capable(struct thread *td, int cap)
++{
++	struct linux_emuldata *em;
++
++	if (td->td_ucred->cr_uid == 0)
++		return (true);
++	em = em_find(td);
++	return (em != NULL && (em->cap_eff & (1ULL << cap)) != 0);
++}
++
++/* capset(2): capabilities can be given up, never gained. */
++int
++linux_ns_capset(struct thread *td, uint64_t eff, uint64_t perm, uint64_t inh)
++{
++	struct linux_emuldata *em;
++
++	em = em_find(td);
++	if ((perm & ~em->cap_perm) != 0 || (eff & ~perm) != 0 ||
++	    (inh & ~(em->cap_inh | em->cap_perm)) != 0)
++		return (EPERM);
++	PROC_LOCK(td->td_proc);
++	em->cap_eff = eff;
++	em->cap_perm = perm;
++	em->cap_inh = inh;
++	PROC_UNLOCK(td->td_proc);
++	return (0);
++}
++
++/* A new user namespace for the process of "pem" and "em", which is locked. */
++static void
++linux_ns_newuser(struct linux_pemuldata *pem, struct linux_emuldata *em)
++{
++
++	/* As in Linux, it keeps a "deny" for setgroups(2) from the one before. */
++	pem->nsflags |= LINUX_NS_USER;
++	em->cap_eff = em->cap_perm = LINUX_CAP_FULL;
++	em->cap_inh = 0;
++}
++
++/*
++ * May the calling thread make a process, in the namespaces "flags" name?
++ * None at all in a pid namespace whose process 1 has ended: as in Linux,
++ * nothing is added to it any more.
++ */
++int
++linux_ns_clone_check(struct thread *td, uint64_t flags)
++{
++	struct linux_pemuldata *pem;
++	struct linux_pidns *ns;
++	bool nnp;
++
++	ns = linux_ns_of(td);
++	if (ns != NULL && LINUX_PIDNS_ENDED(ns))
++		return (ENOMEM);
++	if ((flags & (LINUX_CLONE_NEWUSER | LINUX_CLONE_NEWPID |
++	    LINUX_CLONE_NEWNET)) == 0)
++		return (0);
++	/* For 64 bit programs only so far: see linux32_sysvec.c. */
++	if (SV_PROC_FLAG(td->td_proc, SV_ILP32))
++		return (EINVAL);
++	if ((flags & (LINUX_CLONE_THREAD | LINUX_CLONE_PARENT)) != 0)
++		return (EINVAL);
++	if ((flags & LINUX_CLONE_NEWUSER) != 0) {
++		if ((flags & LINUX_CLONE_FS) != 0)
++			return (EINVAL);
++		/* Once set it is never taken back, so the answer stays true. */
++		PROC_LOCK(td->td_proc);
++		nnp = (td->td_proc->p_flag2 & P2_NO_NEW_PRIVS) != 0;
++		PROC_UNLOCK(td->td_proc);
++		if (!nnp)
++			return (EPERM);
++	} else if (!linux_ns_capable(td, LINUX_CAP_SYS_ADMIN))
++		return (EPERM);
++	pem = pem_find(td->td_proc);
++	if ((flags & LINUX_CLONE_NEWPID) != 0 && pem->pidns != NULL &&
++	    pem->pidns->level >= LINUX_NS_MAXLEVEL)
++		return (EINVAL);
++	return (0);
++}
++
++/*
++ * Put the process just made, which has not run yet and has what its parent
++ * has (linux_ns_inherit), into the new namespaces.  It can be found by now,
++ * so all of it changes at once for whoever looks, under the process's lock.
++ */
++void
++linux_ns_clone_child(struct thread *td, struct thread *td2, uint64_t flags)
++{
++	struct linux_pemuldata *pem2;
++	struct linux_pidns *ns;
++	struct proc *p2;
++
++	if ((flags & (LINUX_CLONE_NEWUSER | LINUX_CLONE_NEWPID |
++	    LINUX_CLONE_NEWNET)) == 0)
++		return;
++	p2 = td2->td_proc;
++	ns = NULL;
++	if ((flags & LINUX_CLONE_NEWPID) != 0) {
++		ns = malloc(sizeof(*ns), M_LINUX_NS, M_WAITOK | M_ZERO);
++		refcount_init(&ns->refs, 1);
++		ns->init_pid = p2->p_pid;
++	}
++	PROC_LOCK(p2);
++	pem2 = pem_find(p2);
++	if ((flags & LINUX_CLONE_NEWUSER) != 0)
++		linux_ns_newuser(pem2, em_find(td2));
++	if (ns != NULL) {
++		ns->parent = pem2->pidns;	/* with the reference it had */
++		ns->level = ns->parent != NULL ? ns->parent->level + 1 : 1;
++		pem2->pidns = ns;
++	}
++	if ((flags & LINUX_CLONE_NEWNET) != 0)
++		pem2->nsflags |= LINUX_NS_NET;
++	PROC_UNLOCK(p2);
++}
++
++/*
++ * unshare(2).  A new pid namespace for the children to come is not offered
++ * this way, only with clone(2); nor are the other kinds of namespace.
++ */
++int
++linux_ns_unshare(struct thread *td, uint64_t flags)
++{
++	struct linux_pemuldata *pem;
++	struct proc *p;
++	int error;
++
++	p = td->td_proc;
++	if ((flags & ~(uint64_t)(LINUX_CLONE_NEWUSER | LINUX_CLONE_NEWNET |
++	    LINUX_CLONE_FS | LINUX_CLONE_FILES | LINUX_CLONE_SYSVSEM)) != 0)
++		return (EINVAL);
++	if ((flags & (LINUX_CLONE_NEWUSER | LINUX_CLONE_NEWNET)) != 0 &&
++	    SV_PROC_FLAG(p, SV_ILP32))
++		return (EINVAL);
++	pem = pem_find(p);
++	if ((flags & LINUX_CLONE_NEWUSER) != 0) {
++		/*
++		 * Only for a process of one thread, which stays one until
++		 * this is done: nobody but that thread, which is here, could
++		 * make a second.  And no_new_privs is never taken back.  So
++		 * what is found here still holds further down, where the lock
++		 * is taken again after what may sleep.
++		 */
++		error = 0;
++		PROC_LOCK(p);
++		if (p->p_numthreads != 1)
++			error = EINVAL;
++		else if ((p->p_flag2 & P2_NO_NEW_PRIVS) == 0)
++			error = EPERM;
++		PROC_UNLOCK(p);
++		if (error != 0)
++			return (error);
++	} else if ((flags & LINUX_CLONE_NEWNET) != 0 &&
++	    !linux_ns_capable(td, LINUX_CAP_SYS_ADMIN))
++		return (EPERM);
++
++	if ((flags & LINUX_CLONE_FILES) != 0)
++		fdunshare(td);
++	if ((flags & (LINUX_CLONE_FS | LINUX_CLONE_NEWUSER)) != 0)
++		pdunshare(td);
++	if ((flags & (LINUX_CLONE_NEWUSER | LINUX_CLONE_NEWNET)) != 0) {
++		PROC_LOCK(p);
++		if ((flags & LINUX_CLONE_NEWUSER) != 0)
++			linux_ns_newuser(pem, em_find(td));
++		if ((flags & LINUX_CLONE_NEWNET) != 0)
++			pem->nsflags |= LINUX_NS_NET;
++		PROC_UNLOCK(p);
++	}
++	return (0);
++}
++
++/*
++ * A new process is where the one that made it is.  This fills the record of
++ * the new one, "to", which nobody can find yet, from that of its maker,
++ * whose process is locked.
++ */
++void
++linux_ns_inherit(struct linux_pemuldata *from, struct linux_pemuldata *to)
++{
++
++	to->nsflags = from->nsflags;
++	to->pidns = from->pidns;
++	if (to->pidns != NULL)
++		refcount_acquire(&to->pidns->refs);
++}
++
++/*
++ * The new process "p2", which has not run yet, can be found with its record
++ * from now on: the caller stored that, whole, with the process locked.  If
++ * process 1 of its pid namespace ended meanwhile, that one looked for the
++ * members to kill before or after this one could be found as one.  Process
++ * 1 stores the end and then looks at each process under its lock; here the
++ * record was stored under that lock and the end is looked for after.  So if
++ * process 1 came by too early to see this one, its store is seen here.
++ */
++void
++linux_ns_joined(struct proc *p2, struct linux_pemuldata *pem2)
++{
++	struct linux_pidns *ns;
++
++	ns = pem2->pidns;
++	atomic_thread_fence_seq_cst();
++	if (ns != NULL && LINUX_PIDNS_ENDED(ns)) {
++		PROC_LOCK(p2);
++		kern_psignal(p2, SIGKILL);
++		PROC_UNLOCK(p2);
++	}
++}
++
++bool
++linux_ns_confined(struct linux_pemuldata *pem)
++{
++
++	return (pem->pidns != NULL || pem->nsflags != 0);
++}
++
++void
++linux_ns_free(struct linux_pemuldata *pem)
++{
++	struct linux_pidns *ns;
++
++	ns = pem->pidns;
++	pem->pidns = NULL;
++	linux_pidns_drop(ns);
++}
++
++/*
++ * The process ends, or has become a FreeBSD program, which is the end of it
++ * as far as a namespace goes (linux_common_execve).  If it was process 1 of
++ * a pid namespace, so does everything in it.  The caller has taken "pem" off
++ * the process already, and holds no lock.
++ */
++void
++linux_ns_exit(struct proc *p, struct linux_pemuldata *pem)
++{
++	struct linux_pemuldata *pem2;
++	struct linux_pidns *ns;
++	struct proc *p2;
++
++	ns = pem->pidns;
++	if (ns != NULL && LINUX_PIDNS_INIT(ns) == p->p_pid) {
++		atomic_store_int((u_int *)&ns->init_pid, NO_PID);
++		atomic_thread_fence_seq_cst();
++		sx_slock(&allproc_lock);
++		FOREACH_PROC_IN_SYSTEM(p2) {
++			if (p2 == p)
++				continue;
++			PROC_LOCK(p2);
++			if (p2->p_state == PRS_NORMAL &&
++			    SV_PROC_ABI(p2) == SV_ABI_LINUX &&
++			    (pem2 = pem_find(p2)) != NULL &&
++			    linux_pidns_within(pem2->pidns, ns))
++				kern_psignal(p2, SIGKILL);
++			PROC_UNLOCK(p2);
++		}
++		sx_sunlock(&allproc_lock);
++	}
++	linux_ns_free(pem);
++}
++
++/* How many pid namespaces deep a process is; it is locked or the caller. */
++int
++linux_ns_level(struct linux_pemuldata *pem)
++{
++
++	return (pem->pidns != NULL ? pem->pidns->level : 0);
++}
++
++bool
++linux_ns_is_init(struct thread *td)
++{
++	struct linux_pidns *ns;
++
++	ns = linux_ns_of(td);
++	return (ns != NULL && LINUX_PIDNS_INIT(ns) == td->td_proc->p_pid);
++}
++
++/* A process id as the calling process is to see it. */
++pid_t
++linux_ns_pid_out(struct thread *td, pid_t pid)
++{
++	struct linux_pidns *ns;
++
++	ns = linux_ns_of(td);
++	return (ns != NULL && pid == LINUX_PIDNS_INIT(ns) ? 1 : pid);
++}
++
++/* A process id the calling process names, as FreeBSD knows it. */
++pid_t
++linux_ns_pid_in(struct thread *td, pid_t pid)
++{
++	struct linux_pidns *ns;
++
++	if (pid != 1 && pid != -1)
++		return (pid);
++	ns = linux_ns_of(td);
++	if (ns == NULL)
++		return (pid);
++	/* "Every process I may signal" is not for a namespace to say. */
++	return (pid == 1 ? LINUX_PIDNS_INIT(ns) : NO_PID);
++}
++
++/*
++ * The MAC policy: what FreeBSD asks before one process signals, debugs or
++ * reschedules another, before a socket is made, and before a root directory
++ * is changed.  It only ever says no; for the first three only to a Linux
++ * process that is in a namespace.
++ */
++static int
++linux_ns_check_proc(struct ucred *cred, struct proc *p)
++{
++	struct linux_pemuldata *pem, *pem2;
++	struct thread *td;
++
++	td = curthread;
++	if (cred != td->td_ucred || p == td->td_proc ||
++	    SV_PROC_ABI(td->td_proc) != SV_ABI_LINUX)
++		return (0);
++	pem = pem_find(td->td_proc);
++	if (pem == NULL || pem->pidns == NULL)
++		return (0);
++	PROC_LOCK_ASSERT(p, MA_OWNED);
++	if (SV_PROC_ABI(p) != SV_ABI_LINUX || (pem2 = pem_find(p)) == NULL ||
++	    !linux_pidns_within(pem2->pidns, pem->pidns))
++		return (ESRCH);
++	return (0);
++}
++
++static int
++linux_ns_check_signal(struct ucred *cred, struct proc *p, int signum)
++{
++
++	return (linux_ns_check_proc(cred, p));
++}
++
++static int
++linux_ns_check_socket(struct ucred *cred, int domain, int type, int protocol)
++{
++	struct linux_pemuldata *pem;
++	struct thread *td;
++
++	td = curthread;
++	if (cred != td->td_ucred || domain == PF_LOCAL ||
++	    SV_PROC_ABI(td->td_proc) != SV_ABI_LINUX)
++		return (0);
++	pem = pem_find(td->td_proc);
++	if (pem == NULL || (pem->nsflags & LINUX_NS_NET) == 0)
++		return (0);
++	return (EAFNOSUPPORT);
++}
++
++/*
++ * A process or a process group that the kernel is to signal on the caller's
++ * behalf when something happens to an open file (F_SETOWN, FIOSETOWN).  No
++ * question is put to the MAC policy for that, so it is answered here: a
++ * member of a pid namespace can name a process of the namespace, and no
++ * group, since a group may reach beyond it.  "*pidp" comes back as FreeBSD
++ * knows the process.
++ */
++int
++linux_ns_owner(struct thread *td, pid_t *pidp)
++{
++	struct proc *p;
++	int error;
++
++	if (linux_ns_of(td) == NULL || *pidp == 0)
++		return (0);
++	if (*pidp < 0)
++		return (ESRCH);
++	*pidp = linux_ns_pid_in(td, *pidp);
++	p = pfind(*pidp);
++	if (p == NULL)
++		return (ESRCH);
++	error = linux_ns_check_proc(td->td_ucred, p);
++	PROC_UNLOCK(p);
++	return (error);
++}
++
++/*
++ * chroot(2) and fchroot(2), asked after FreeBSD itself has agreed.  With the
++ * two settings named at linux_sandbox_chroot_any FreeBSD agrees to much:
++ * this says no to what it would refuse without them, to everyone but a
++ * Linux program in a user namespace of its own whose root is still that of
++ * its jail (or of the computer).  So:
++ *   - without privilege only such a sandbox changes its root, and once;
++ *   - with privilege, a program that is in a changed root or a jail and
++ *     holds a directory open does not (kern.chroot_allow_open_directories=1,
++ *     FreeBSD's default).
++ */
++static int
++linux_ns_check_chroot(struct ucred *cred, struct vnode *dvp,
++    struct label *dvplabel)
++{
++	struct linux_pemuldata *pem;
++	struct filedesc *fdp;
++	struct thread *td;
++	struct file *fp;
++	struct pwd *pwd;
++	bool below, moved;
++	int error, i;
++
++	td = curthread;
++	if (linux_sandbox_chroot_any != 0 || cred != td->td_ucred)
++		return (0);
++	vfs_smr_enter();
++	pwd = pwd_get_smr();
++	below = pwd->pwd_rdir != cred->cr_prison->pr_root;
++	moved = pwd->pwd_rdir != rootvnode;
++	vfs_smr_exit();
++
++	if (priv_check_cred(cred, PRIV_VFS_CHROOT) != 0) {
++		if (below || SV_PROC_ABI(td->td_proc) != SV_ABI_LINUX)
++			return (EPERM);
++		pem = pem_find(td->td_proc);
++		if (pem == NULL || (pem->nsflags & LINUX_NS_USER) == 0)
++			return (EPERM);
++		return (0);
++	}
++	if (!moved)
++		return (0);
++	error = 0;
++	fdp = td->td_proc->p_fd;
++	FILEDESC_SLOCK(fdp);
++	for (i = 0; i < fdp->fd_nfiles; i++) {
++		fp = fget_noref(fdp, i);
++		if (fp != NULL && fp->f_type == DTYPE_VNODE &&
++		    fp->f_vnode != NULL && fp->f_vnode->v_type == VDIR) {
++			error = EPERM;
++			break;
++		}
++	}
++	FILEDESC_SUNLOCK(fdp);
++	return (error);
++}
++
++static struct mac_policy_ops linux_ns_mac_ops = {
++	.mpo_vnode_check_chroot = linux_ns_check_chroot,
++	.mpo_proc_check_signal = linux_ns_check_signal,
++	.mpo_proc_check_debug = linux_ns_check_proc,
++	.mpo_proc_check_sched = linux_ns_check_proc,
++	.mpo_socket_check_create = linux_ns_check_socket,
++};
++
++MAC_POLICY_SET(&linux_ns_mac_ops, linux_ns, "Linux ABI namespaces",
++    MPC_LOADTIME_FLAG_UNLOADOK, NULL);
+diff --git a/sys/compat/linux/linux_ns.h b/sys/compat/linux/linux_ns.h
+new file mode 100644
+index 00000000..6d7cc52e
+--- /dev/null
++++ b/sys/compat/linux/linux_ns.h
+@@ -0,0 +1,101 @@
++/*-
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Copyright (c) 2026 Tim Bennett (PangeaHillsBSD)
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++/*
++ * Linux namespaces for the Linux ABI, as far as a program that sandboxes
++ * itself needs them (CLONE_NEWUSER, CLONE_NEWPID, CLONE_NEWNET), and the
++ * capabilities that come with a user namespace.
++ *
++ * FreeBSD has no namespaces.  What a namespace is for is done here with
++ * what FreeBSD has:
++ *
++ *   user     The thread is given Linux capabilities, which are numbers kept
++ *            here and nothing else: they open no door in FreeBSD.  What they
++ *            let a Linux program do is make the two namespaces below, and
++ *            nothing that a process may not do to itself anyway.  Only a
++ *            process that can never gain privilege again (no_new_privs) may
++ *            have one.  User ids are not remapped: only the mapping of an id
++ *            to itself can be written to uid_map and gid_map.
++ *   pid      The first process sees itself as process 1 and its parent as 0.
++ *            Its members can signal, debug or reschedule only processes of
++ *            their own namespace and of those below it: FreeBSD asks this
++ *            file (a MAC policy) before any of that.  Other process ids are
++ *            not renumbered.  When process 1 ends, the others are killed.
++ *   net      No socket other than a local (unix) one can be made.
++ *
++ * chroot(2) is the one of FreeBSD, with security.bsd.unprivileged_chroot and
++ * kern.chroot_allow_open_directories set as a sandbox needs them; the MAC
++ * policy keeps both to a program in a user namespace (linux_ns_check_chroot).
++ *
++ * A process in any of these may not turn into a FreeBSD program: nothing
++ * here would hold for it any more, so execve of one kills it.
++ */
++
++#ifndef _LINUX_NS_H_
++#define	_LINUX_NS_H_
++
++/* linux_pemuldata.nsflags */
++#define	LINUX_NS_USER		0x01
++#define	LINUX_NS_NET		0x02
++#define	LINUX_NS_NOSETGROUPS	0x04	/* "deny" was written to setgroups */
++
++#define	LINUX_NS_MAXLEVEL	32
++
++/* Linux capabilities: the two that are asked about here, and all of them. */
++#define	LINUX_CAP_SYS_CHROOT	18
++#define	LINUX_CAP_SYS_ADMIN	21
++#define	LINUX_CAP_LAST_CAP	40
++#define	LINUX_CAP_FULL		((1ULL << (LINUX_CAP_LAST_CAP + 1)) - 1)
++
++#ifdef _KERNEL
++struct linux_emuldata;
++struct linux_pemuldata;
++struct linux_pidns;
++struct proc;
++struct thread;
++
++int	linux_ns_clone_check(struct thread *td, uint64_t flags);
++void	linux_ns_clone_child(struct thread *td, struct thread *td2,
++	    uint64_t flags);
++int	linux_ns_unshare(struct thread *td, uint64_t flags);
++void	linux_ns_inherit(struct linux_pemuldata *from,
++	    struct linux_pemuldata *to);
++void	linux_ns_joined(struct proc *p2, struct linux_pemuldata *pem2);
++bool	linux_ns_confined(struct linux_pemuldata *pem);
++void	linux_ns_exit(struct proc *p, struct linux_pemuldata *pem);
++void	linux_ns_free(struct linux_pemuldata *pem);
++bool	linux_ns_capable(struct thread *td, int cap);
++int	linux_ns_capset(struct thread *td, uint64_t eff, uint64_t perm,
++	    uint64_t inh);
++bool	linux_ns_is_init(struct thread *td);
++int	linux_ns_level(struct linux_pemuldata *pem);
++pid_t	linux_ns_pid_out(struct thread *td, pid_t pid);
++pid_t	linux_ns_pid_in(struct thread *td, pid_t pid);
++int	linux_ns_owner(struct thread *td, pid_t *pidp);
++#endif /* _KERNEL */
++
++#endif /* !_LINUX_NS_H_ */
+diff --git a/sys/compat/linux/linux_ptrace.c b/sys/compat/linux/linux_ptrace.c
+index 28a4c421..a3810892 100644
+--- a/sys/compat/linux/linux_ptrace.c
++++ b/sys/compat/linux/linux_ptrace.c
+@@ -41,6 +41,7 @@
+ #include <compat/linux/linux_emul.h>
+ #include <compat/linux/linux_errno.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
+ #include <compat/linux/linux_signal.h>
+ #include <compat/linux/linux_util.h>
+ 
+@@ -529,7 +530,7 @@ linux_ptrace(struct thread *td, struct linux_ptrace_args *uap)
+ 	if (!allow_ptrace)
+ 		return (ENOSYS);
+ 
+-	pid  = (pid_t)uap->pid;
++	pid  = linux_ns_pid_in(td, (pid_t)uap->pid);
+ 	addr = (void *)uap->addr;
+ 
+ 	switch (uap->req) {
+diff --git a/sys/compat/linux/linux_seccomp.c b/sys/compat/linux/linux_seccomp.c
+new file mode 100644
+index 00000000..750aae29
+--- /dev/null
++++ b/sys/compat/linux/linux_seccomp.c
+@@ -0,0 +1,648 @@
++/*-
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Copyright (c) 2026 Tim Bennett (PangeaHillsBSD)
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/imgact.h>
++#include <sys/kernel.h>
++#include <sys/lock.h>
++#include <sys/malloc.h>
++#include <sys/mbuf.h>
++#include <sys/mutex.h>
++#include <sys/priv.h>
++#include <sys/proc.h>
++#include <sys/refcount.h>
++#include <sys/sysent.h>
++#include <sys/time.h>
++
++#include <net/bpf.h>
++
++#include <compat/linux/linux_emul.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_seccomp.h>
++#include <compat/linux/linux_util.h>
++
++/*
++ * One installed program.  It is never changed after it is installed, and it
++ * holds a reference on the program that was installed before it, so a thread
++ * that still runs an older head of the chain is never left with freed memory.
++ */
++struct linux_seccomp_filter {
++	u_int				refs;
++	u_int				len;
++	u_int				path;	/* instructions on the whole chain */
++	bool				log;	/* SECCOMP_FILTER_FLAG_LOG */
++	struct linux_seccomp_filter	*prev;
++	struct linux_sock_filter	insns[];
++};
++
++static MALLOC_DEFINE(M_LINUX_SECCOMP, "linux_seccomp", "Linux seccomp filters");
++
++static struct linux_seccomp_filter *
++linux_seccomp_hold(struct linux_seccomp_filter *f)
++{
++
++	if (f != NULL)
++		refcount_acquire(&f->refs);
++	return (f);
++}
++
++static void
++linux_seccomp_drop(struct linux_seccomp_filter *f)
++{
++	struct linux_seccomp_filter *prev;
++
++	while (f != NULL && refcount_release(&f->refs)) {
++		prev = f->prev;
++		free(f, M_LINUX_SECCOMP);
++		f = prev;
++	}
++}
++
++/*
++ * Refuse a filter that could read a scratch word before writing it.
++ *
++ * Rule: a load from M[k] is allowed only if every path of execution from
++ * instruction 0 to that load passes a store to M[k] first.
++ *
++ * Method: for each instruction keep one bit mask, bit k meaning "M[k] has
++ * been written on every way of arriving here seen so far".  All masks start
++ * with every bit set, which is the neutral value for intersection, except
++ * that of instruction 0, which starts empty because nothing has been written
++ * at entry.  The instructions are visited once, in order.  Since the earlier
++ * pass guarantees that every jump goes strictly forward, all predecessors of
++ * an instruction have been visited before it, so its mask is final when it
++ * is reached.  The instruction's own effect is applied (a store sets a bit,
++ * a load requires its bit) and the result is intersected into the mask of
++ * each successor: the target of an unconditional jump, both targets of a
++ * conditional jump, or the next instruction for everything else.
++ *
++ * Two deliberate consequences.  An instruction that follows a jump and is
++ * not the target of any jump receives nothing, keeps the all-set mask and
++ * so can never cause a refusal, nor can it weaken what it hands on.  A
++ * return is treated like any instruction that falls through: its state is
++ * handed to the instruction after it unchanged.
++ *
++ * The earlier pass guarantees that jump targets lie inside the program,
++ * that the last instruction is a return and that every scratch index is
++ * below LINUX_SECCOMP_MEMWORDS.  One pass, constant work per instruction.
++ */
++static int
++linux_seccomp_validate_mem(const struct linux_sock_filter *insns, u_int len)
++{
++	const struct linux_sock_filter *in;
++	uint32_t *written;
++	uint32_t cur;
++	u_int pc;
++	int error;
++
++	CTASSERT(LINUX_SECCOMP_MEMWORDS <= 32);
++
++	written = malloc(len * sizeof(*written), M_LINUX_SECCOMP, M_WAITOK);
++	for (pc = 0; pc < len; pc++)
++		written[pc] = ~(uint32_t)0;
++	written[0] = 0;
++
++	error = 0;
++	for (pc = 0; pc < len; pc++) {
++		in = &insns[pc];
++		cur = written[pc];
++
++		switch (BPF_CLASS(in->code)) {
++		case BPF_ST:
++		case BPF_STX:
++			cur |= (uint32_t)1 << in->k;
++			break;
++		case BPF_LD:
++		case BPF_LDX:
++			if (BPF_MODE(in->code) == BPF_MEM &&
++			    (cur & ((uint32_t)1 << in->k)) == 0)
++				error = EINVAL;
++			break;
++		default:
++			break;
++		}
++		if (error != 0)
++			break;
++
++		if (BPF_CLASS(in->code) == BPF_JMP) {
++			if (BPF_OP(in->code) == BPF_JA) {
++				written[pc + 1 + in->k] &= cur;
++			} else {
++				written[pc + 1 + in->jt] &= cur;
++				written[pc + 1 + in->jf] &= cur;
++			}
++		} else if (pc + 1 < len) {
++			written[pc + 1] &= cur;
++		}
++	}
++
++	free(written, M_LINUX_SECCOMP);
++	return (error);
++}
++
++/*
++ * Only what Linux allows in a seccomp filter: 32 bit loads at aligned offsets
++ * inside struct seccomp_data, arithmetic, the scratch memory, forward jumps
++ * and returns.  Nothing a program accepted here does can read or write
++ * outside its own data, loop, or divide by a constant zero.  May sleep.
++ */
++static int
++linux_seccomp_validate(const struct linux_sock_filter *insns, u_int len)
++{
++	const struct linux_sock_filter *p;
++	u_int pc;
++
++	if (len == 0 || len > LINUX_SECCOMP_MAXINSNS)
++		return (EINVAL);
++	for (pc = 0; pc < len; pc++) {
++		p = &insns[pc];
++		switch (p->code) {
++		case BPF_LD | BPF_W | BPF_ABS:
++			if ((p->k & 3) != 0 ||
++			    p->k >= sizeof(struct linux_seccomp_data))
++				return (EINVAL);
++			break;
++		case BPF_LD | BPF_W | BPF_LEN:
++		case BPF_LDX | BPF_W | BPF_LEN:
++		case BPF_LD | BPF_IMM:
++		case BPF_LDX | BPF_IMM:
++		case BPF_MISC | BPF_TAX:
++		case BPF_MISC | BPF_TXA:
++		case BPF_RET | BPF_K:
++		case BPF_RET | BPF_A:
++		case BPF_ALU | BPF_ADD | BPF_K:
++		case BPF_ALU | BPF_ADD | BPF_X:
++		case BPF_ALU | BPF_SUB | BPF_K:
++		case BPF_ALU | BPF_SUB | BPF_X:
++		case BPF_ALU | BPF_MUL | BPF_K:
++		case BPF_ALU | BPF_MUL | BPF_X:
++		case BPF_ALU | BPF_DIV | BPF_X:
++		case BPF_ALU | BPF_AND | BPF_K:
++		case BPF_ALU | BPF_AND | BPF_X:
++		case BPF_ALU | BPF_OR | BPF_K:
++		case BPF_ALU | BPF_OR | BPF_X:
++		case BPF_ALU | BPF_XOR | BPF_K:
++		case BPF_ALU | BPF_XOR | BPF_X:
++		case BPF_ALU | BPF_LSH | BPF_X:
++		case BPF_ALU | BPF_RSH | BPF_X:
++		case BPF_ALU | BPF_NEG:
++			break;
++		case BPF_ALU | BPF_DIV | BPF_K:
++			if (p->k == 0)
++				return (EINVAL);
++			break;
++		case BPF_ALU | BPF_LSH | BPF_K:
++		case BPF_ALU | BPF_RSH | BPF_K:
++			if (p->k >= 32)
++				return (EINVAL);
++			break;
++		case BPF_LD | BPF_MEM:
++		case BPF_LDX | BPF_MEM:
++		case BPF_ST:
++		case BPF_STX:
++			if (p->k >= LINUX_SECCOMP_MEMWORDS)
++				return (EINVAL);
++			break;
++		case BPF_JMP | BPF_JA:
++			/* len - pc - 1 instructions follow this one */
++			if (p->k >= len - pc - 1)
++				return (EINVAL);
++			break;
++		case BPF_JMP | BPF_JEQ | BPF_K:
++		case BPF_JMP | BPF_JEQ | BPF_X:
++		case BPF_JMP | BPF_JGE | BPF_K:
++		case BPF_JMP | BPF_JGE | BPF_X:
++		case BPF_JMP | BPF_JGT | BPF_K:
++		case BPF_JMP | BPF_JGT | BPF_X:
++		case BPF_JMP | BPF_JSET | BPF_K:
++		case BPF_JMP | BPF_JSET | BPF_X:
++			if (p->jt >= len - pc - 1 || p->jf >= len - pc - 1)
++				return (EINVAL);
++			break;
++		default:
++			return (EINVAL);
++		}
++	}
++	/* Every path ends in a return: jumps only go forward, and this is last. */
++	if (BPF_CLASS(insns[len - 1].code) != BPF_RET)
++		return (EINVAL);
++	return (linux_seccomp_validate_mem(insns, len));
++}
++
++/*
++ * Run one validated program.  A filter that does what the validator cannot
++ * rule out (a shift by 32 or more, a division by a zero in X) ends the same
++ * way as in Linux: the shift is by the lowest five bits of X, as its
++ * processors do it, and the division returns 0, which kills.
++ */
++static uint32_t
++linux_seccomp_exec(const struct linux_seccomp_filter *f,
++    const struct linux_seccomp_data *sd)
++{
++	const struct linux_sock_filter *p;
++	uint32_t A, X, mem[LINUX_SECCOMP_MEMWORDS];
++	u_int pc;
++
++	A = X = 0;
++	memset(mem, 0, sizeof(mem));
++	for (pc = 0; pc < f->len; pc++) {
++		p = &f->insns[pc];
++		switch (p->code) {
++		case BPF_LD | BPF_W | BPF_ABS:
++			memcpy(&A, (const char *)sd + p->k, sizeof(A));
++			break;
++		case BPF_LD | BPF_W | BPF_LEN:
++			A = sizeof(*sd);
++			break;
++		case BPF_LDX | BPF_W | BPF_LEN:
++			X = sizeof(*sd);
++			break;
++		case BPF_LD | BPF_IMM:
++			A = p->k;
++			break;
++		case BPF_LDX | BPF_IMM:
++			X = p->k;
++			break;
++		case BPF_LD | BPF_MEM:
++			A = mem[p->k];
++			break;
++		case BPF_LDX | BPF_MEM:
++			X = mem[p->k];
++			break;
++		case BPF_ST:
++			mem[p->k] = A;
++			break;
++		case BPF_STX:
++			mem[p->k] = X;
++			break;
++		case BPF_MISC | BPF_TAX:
++			X = A;
++			break;
++		case BPF_MISC | BPF_TXA:
++			A = X;
++			break;
++		case BPF_RET | BPF_K:
++			return (p->k);
++		case BPF_RET | BPF_A:
++			return (A);
++		case BPF_ALU | BPF_ADD | BPF_K:
++			A += p->k;
++			break;
++		case BPF_ALU | BPF_ADD | BPF_X:
++			A += X;
++			break;
++		case BPF_ALU | BPF_SUB | BPF_K:
++			A -= p->k;
++			break;
++		case BPF_ALU | BPF_SUB | BPF_X:
++			A -= X;
++			break;
++		case BPF_ALU | BPF_MUL | BPF_K:
++			A *= p->k;
++			break;
++		case BPF_ALU | BPF_MUL | BPF_X:
++			A *= X;
++			break;
++		case BPF_ALU | BPF_DIV | BPF_K:
++			A /= p->k;
++			break;
++		case BPF_ALU | BPF_DIV | BPF_X:
++			if (X == 0)
++				return (LINUX_SECCOMP_RET_KILL_THREAD);
++			A /= X;
++			break;
++		case BPF_ALU | BPF_AND | BPF_K:
++			A &= p->k;
++			break;
++		case BPF_ALU | BPF_AND | BPF_X:
++			A &= X;
++			break;
++		case BPF_ALU | BPF_OR | BPF_K:
++			A |= p->k;
++			break;
++		case BPF_ALU | BPF_OR | BPF_X:
++			A |= X;
++			break;
++		case BPF_ALU | BPF_XOR | BPF_K:
++			A ^= p->k;
++			break;
++		case BPF_ALU | BPF_XOR | BPF_X:
++			A ^= X;
++			break;
++		case BPF_ALU | BPF_LSH | BPF_K:
++			A <<= p->k;
++			break;
++		case BPF_ALU | BPF_LSH | BPF_X:
++			A <<= X & 31;
++			break;
++		case BPF_ALU | BPF_RSH | BPF_K:
++			A >>= p->k;
++			break;
++		case BPF_ALU | BPF_RSH | BPF_X:
++			A >>= X & 31;
++			break;
++		case BPF_ALU | BPF_NEG:
++			A = -A;
++			break;
++		case BPF_JMP | BPF_JA:
++			pc += p->k;
++			break;
++		case BPF_JMP | BPF_JEQ | BPF_K:
++			pc += A == p->k ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JEQ | BPF_X:
++			pc += A == X ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JGE | BPF_K:
++			pc += A >= p->k ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JGE | BPF_X:
++			pc += A >= X ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JGT | BPF_K:
++			pc += A > p->k ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JGT | BPF_X:
++			pc += A > X ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JSET | BPF_K:
++			pc += (A & p->k) != 0 ? p->jt : p->jf;
++			break;
++		case BPF_JMP | BPF_JSET | BPF_X:
++			pc += (A & X) != 0 ? p->jt : p->jf;
++			break;
++		default:
++			/* The validator let nothing else in. */
++			return (LINUX_SECCOMP_RET_KILL_PROCESS);
++		}
++	}
++	return (LINUX_SECCOMP_RET_KILL_PROCESS);
++}
++
++/*
++ * How strict an action is, for choosing among the verdicts of several
++ * programs: the smaller, the stricter.  This is Linux's order, which is the
++ * action read as a signed number, so that KILL_PROCESS comes first.
++ */
++static int32_t
++linux_seccomp_rank(uint32_t ret)
++{
++
++	return ((int32_t)(ret & LINUX_SECCOMP_RET_ACTION_FULL));
++}
++
++/*
++ * What all the thread's programs together say about a system call, and in
++ * "logp" whether the program that decided asked for what it refuses to be
++ * put on record.
++ */
++uint32_t
++linux_seccomp_run(struct thread *td, const struct linux_seccomp_data *sd,
++    bool *logp)
++{
++	struct linux_seccomp_filter *f;
++	struct linux_emuldata *em;
++	uint32_t cur, ret;
++
++	*logp = false;
++	em = em_find(td);
++	if (em == NULL)
++		return (LINUX_SECCOMP_RET_ALLOW);
++	/*
++	 * No lock and no reference: only this thread, or a thread of this
++	 * process that synchronises filters, ever replaces the pointer, and
++	 * then by a chain that holds the one read here (see set_filter).
++	 */
++	f = atomic_load_ptr(&em->seccomp);
++	ret = LINUX_SECCOMP_RET_ALLOW;
++	for (; f != NULL; f = f->prev) {
++		cur = linux_seccomp_exec(f, sd);
++		if (linux_seccomp_rank(cur) < linux_seccomp_rank(ret)) {
++			ret = cur;
++			*logp = f->log;
++		}
++	}
++	return (ret);
++}
++
++/*
++ * The record of a system call that a filter logged, refused or killed for:
++ * a line in the kernel's messages, where Linux has its audit log.  A program
++ * can make as many of these as it likes, so only so many a second are kept.
++ */
++void
++linux_seccomp_log(struct thread *td, int nr, const char *what)
++{
++	static struct timeval last;
++	static int count;
++
++	if (ppsratecheck(&last, &count, 10))
++		linux_msg(td, "seccomp: system call %d %s", nr, what);
++}
++
++int
++linux_seccomp_mode(struct thread *td)
++{
++	struct linux_emuldata *em;
++
++	em = em_find(td);
++	return (em != NULL && atomic_load_ptr(&em->seccomp) != NULL ?
++	    LINUX_SECCOMP_MODE_FILTER : LINUX_SECCOMP_MODE_DISABLED);
++}
++
++int
++linux_seccomp_action_avail(uint32_t action)
++{
++
++	switch (action) {
++	case LINUX_SECCOMP_RET_KILL_PROCESS:
++	case LINUX_SECCOMP_RET_KILL_THREAD:
++	case LINUX_SECCOMP_RET_TRAP:
++	case LINUX_SECCOMP_RET_ERRNO:
++	case LINUX_SECCOMP_RET_LOG:
++	case LINUX_SECCOMP_RET_ALLOW:
++		return (0);
++	default:
++		/* No tracer and no listener can be attached to a filter here. */
++		return (EOPNOTSUPP);
++	}
++}
++
++static bool
++linux_seccomp_is_ancestor(const struct linux_seccomp_filter *anc,
++    const struct linux_seccomp_filter *f)
++{
++
++	if (anc == NULL)
++		return (true);
++	for (; f != NULL; f = f->prev)
++		if (f == anc)
++			return (true);
++	return (false);
++}
++
++/*
++ * Add a program to the calling thread and, with TSYNC, give every thread of
++ * the process the caller's whole chain.
++ */
++int
++linux_seccomp_set_filter(struct thread *td, u_int len, const void *uinsns,
++    u_long flags)
++{
++	struct linux_seccomp_filter *f, *old, *theirs;
++	struct linux_emuldata *em, *em2;
++	struct thread *td2;
++	struct proc *p;
++	pid_t tid;
++	int error;
++	bool nnp;
++
++	p = td->td_proc;
++	if ((flags & ~LINUX_SECCOMP_FILTER_FLAGS_OK) != 0)
++		return (EINVAL);
++	/* In the order of Linux: the length, the right to, the program. */
++	if (len == 0 || len > LINUX_SECCOMP_MAXINSNS)
++		return (EINVAL);
++	em = em_find(td);
++	if (em == NULL)
++		return (EINVAL);
++	/*
++	 * A program outlives every later gain of privilege only if there is
++	 * none: without no_new_privs a filter could be used to confuse a
++	 * set-user-ID program into misbehaving.  Where Linux asks for
++	 * CAP_SYS_ADMIN instead, this asks for what only root has here.
++	 */
++	PROC_LOCK(p);
++	nnp = (p->p_flag2 & P2_NO_NEW_PRIVS) != 0;	/* never taken back */
++	PROC_UNLOCK(p);
++	if (!nnp && priv_check(td, PRIV_CRED_SETUID) != 0)
++		return (EACCES);
++
++	f = malloc(sizeof(*f) + len * sizeof(f->insns[0]), M_LINUX_SECCOMP,
++	    M_WAITOK);
++	error = copyin(uinsns, f->insns, len * sizeof(f->insns[0]));
++	if (error == 0)
++		error = linux_seccomp_validate(f->insns, len);
++	if (error != 0) {
++		free(f, M_LINUX_SECCOMP);
++		return (error);
++	}
++	refcount_init(&f->refs, 1);
++	f->len = len;
++	f->log = (flags & LINUX_SECCOMP_FILTER_FLAG_LOG) != 0;
++
++	PROC_LOCK(p);
++	old = em->seccomp;
++	/* As Linux counts: its own length, and 4 more for each one before. */
++	f->path = len + (old != NULL ? old->path + 4 : 0);
++	if (f->path > LINUX_SECCOMP_MAXPATH) {
++		PROC_UNLOCK(p);
++		free(f, M_LINUX_SECCOMP);
++		return (ENOMEM);
++	}
++	if ((flags & LINUX_SECCOMP_FILTER_FLAG_TSYNC) != 0) {
++		/* Every other thread must be on the caller's chain already. */
++		FOREACH_THREAD_IN_PROC(p, td2) {
++			em2 = em_find(td2);
++			if (td2 == td || em2 == NULL)
++				continue;
++			if (!linux_seccomp_is_ancestor(em2->seccomp, old)) {
++				/*
++				 * Its id is taken while the lock keeps its
++				 * record: that thread may end and free it the
++				 * moment the lock is gone.
++				 */
++				tid = em2->em_tid;
++				PROC_UNLOCK(p);
++				free(f, M_LINUX_SECCOMP);
++				if ((flags &
++				    LINUX_SECCOMP_FILTER_FLAG_TSYNC_ESRCH) != 0)
++					return (ESRCH);
++				/* Linux answers with that thread's id, not an error. */
++				td->td_retval[0] = linux_ns_pid_out(td, tid);
++				return (0);
++			}
++		}
++	}
++	f->prev = old;			/* takes over the thread's reference */
++	atomic_store_ptr(&em->seccomp, f);
++	if ((flags & LINUX_SECCOMP_FILTER_FLAG_TSYNC) != 0) {
++		FOREACH_THREAD_IN_PROC(p, td2) {
++			em2 = em_find(td2);
++			if (td2 == td || em2 == NULL)
++				continue;
++			theirs = em2->seccomp;
++			atomic_store_ptr(&em2->seccomp, linux_seccomp_hold(f));
++			/*
++			 * Theirs is on the new chain, which keeps it alive
++			 * while that thread may still be running it.
++			 */
++			linux_seccomp_drop(theirs);
++		}
++	}
++	PROC_UNLOCK(p);
++	return (0);
++}
++
++/*
++ * A new thread or process starts with the chain of the one that made it.
++ * Called with the process of "from" locked when "to" is a thread of it.
++ */
++void
++linux_seccomp_inherit(struct linux_emuldata *from, struct linux_emuldata *to)
++{
++	struct linux_seccomp_filter *old;
++
++	old = to->seccomp;
++	atomic_store_ptr(&to->seccomp,
++	    linux_seccomp_hold(from != NULL ? from->seccomp : NULL));
++	linux_seccomp_drop(old);
++}
++
++/* How many programs a thread has; its process is locked or is the caller. */
++int
++linux_seccomp_count(struct linux_emuldata *em)
++{
++	struct linux_seccomp_filter *f;
++	int n;
++
++	n = 0;
++	for (f = atomic_load_ptr(&em->seccomp); f != NULL; f = f->prev)
++		n++;
++	return (n);
++}
++
++void
++linux_seccomp_free(struct linux_emuldata *em)
++{
++	struct linux_seccomp_filter *f;
++
++	f = em->seccomp;
++	em->seccomp = NULL;
++	linux_seccomp_drop(f);
++}
+diff --git a/sys/compat/linux/linux_seccomp.h b/sys/compat/linux/linux_seccomp.h
+new file mode 100644
+index 00000000..0da03cc3
+--- /dev/null
++++ b/sys/compat/linux/linux_seccomp.h
+@@ -0,0 +1,137 @@
++/*-
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Copyright (c) 2026 Tim Bennett (PangeaHillsBSD)
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++/*
++ * Linux seccomp filter mode (SECCOMP_MODE_FILTER) for the Linux ABI.
++ *
++ * A filter is a classic BPF program that the kernel runs on every system
++ * call of a thread before the call is dispatched; what it returns decides
++ * whether the call goes ahead, fails with an errno, raises SIGSYS or ends
++ * the process.  Filters are per thread, are inherited by threads and
++ * children, survive execve(2), and can only ever be added to.
++ */
++
++#ifndef _LINUX_SECCOMP_H_
++#define	_LINUX_SECCOMP_H_
++
++/* prctl(PR_GET_SECCOMP) / PR_SET_SECCOMP modes */
++#define	LINUX_SECCOMP_MODE_DISABLED	0
++#define	LINUX_SECCOMP_MODE_STRICT	1
++#define	LINUX_SECCOMP_MODE_FILTER	2
++
++/* seccomp(2) operations */
++#define	LINUX_SECCOMP_SET_MODE_STRICT	0
++#define	LINUX_SECCOMP_SET_MODE_FILTER	1
++/* LINUX_SECCOMP_GET_ACTION_AVAIL (2) is in linux_misc.h */
++#define	LINUX_SECCOMP_GET_NOTIF_SIZES	3
++
++/* seccomp(2) SET_MODE_FILTER flags */
++#define	LINUX_SECCOMP_FILTER_FLAG_TSYNC		(1UL << 0)
++#define	LINUX_SECCOMP_FILTER_FLAG_LOG		(1UL << 1)
++#define	LINUX_SECCOMP_FILTER_FLAG_SPEC_ALLOW	(1UL << 2)
++#define	LINUX_SECCOMP_FILTER_FLAG_NEW_LISTENER	(1UL << 3)
++#define	LINUX_SECCOMP_FILTER_FLAG_TSYNC_ESRCH	(1UL << 4)
++#define	LINUX_SECCOMP_FILTER_FLAGS_OK					\
++	(LINUX_SECCOMP_FILTER_FLAG_TSYNC | LINUX_SECCOMP_FILTER_FLAG_LOG |	\
++	LINUX_SECCOMP_FILTER_FLAG_SPEC_ALLOW |				\
++	LINUX_SECCOMP_FILTER_FLAG_TSYNC_ESRCH)
++
++/* What a filter returns: an action in the upper half, data in the lower. */
++#define	LINUX_SECCOMP_RET_KILL_PROCESS	0x80000000U
++#define	LINUX_SECCOMP_RET_KILL_THREAD	0x00000000U
++#define	LINUX_SECCOMP_RET_TRAP		0x00030000U
++#define	LINUX_SECCOMP_RET_ERRNO		0x00050000U
++#define	LINUX_SECCOMP_RET_USER_NOTIF	0x7fc00000U
++#define	LINUX_SECCOMP_RET_TRACE		0x7ff00000U
++#define	LINUX_SECCOMP_RET_LOG		0x7ffc0000U
++#define	LINUX_SECCOMP_RET_ALLOW		0x7fff0000U
++#define	LINUX_SECCOMP_RET_ACTION_FULL	0xffff0000U
++#define	LINUX_SECCOMP_RET_DATA		0x0000ffffU
++
++#define	LINUX_SECCOMP_MAX_ERRNO		4095
++
++/* The architecture a filter is told its system call belongs to. */
++#define	LINUX_AUDIT_ARCH_I386		0x40000003U
++#define	LINUX_AUDIT_ARCH_X86_64		0xc000003eU
++#define	LINUX_AUDIT_ARCH_AARCH64	0xc00000b7U
++#if defined(__amd64__) && defined(COMPAT_LINUX32)
++#define	LINUX_SECCOMP_ARCH		LINUX_AUDIT_ARCH_I386
++#elif defined(__amd64__)
++#define	LINUX_SECCOMP_ARCH		LINUX_AUDIT_ARCH_X86_64
++#elif defined(__i386__)
++#define	LINUX_SECCOMP_ARCH		LINUX_AUDIT_ARCH_I386
++#elif defined(__aarch64__)
++#define	LINUX_SECCOMP_ARCH		LINUX_AUDIT_ARCH_AARCH64
++#endif
++
++/* Limits, as in Linux. */
++#define	LINUX_SECCOMP_MAXINSNS		4096	/* one program */
++#define	LINUX_SECCOMP_MAXPATH		32768	/* all of a thread, 4 added per earlier program */
++#define	LINUX_SECCOMP_MEMWORDS		16
++
++/* What a filter sees of the system call; the same for every ABI. */
++struct linux_seccomp_data {
++	int32_t		nr;
++	uint32_t	arch;
++	uint64_t	instruction_pointer;
++	uint64_t	args[6];
++};
++
++/* One instruction of a filter program (struct sock_filter). */
++struct linux_sock_filter {
++	uint16_t	code;
++	uint8_t		jt;
++	uint8_t		jf;
++	uint32_t	k;
++};
++
++#ifdef _KERNEL
++struct linux_seccomp_filter;
++struct linux_emuldata;
++struct thread;
++
++/*
++ * The verdict for a system call the current thread is about to make;
++ * LINUX_SECCOMP_RET_ALLOW when it has no filter.  Never sleeps.
++ */
++uint32_t linux_seccomp_run(struct thread *td,
++	    const struct linux_seccomp_data *sd, bool *logp);
++void	linux_seccomp_log(struct thread *td, int nr, const char *what);
++/* True when the thread has a filter: the cheap test for the system call path. */
++#define	LINUX_SECCOMP_ACTIVE(em)	(__predict_false((em)->seccomp != NULL))
++
++int	linux_seccomp_set_filter(struct thread *td, u_int len,
++	    const void *uinsns, u_long flags);
++int	linux_seccomp_mode(struct thread *td);
++int	linux_seccomp_action_avail(uint32_t action);
++void	linux_seccomp_inherit(struct linux_emuldata *from,
++	    struct linux_emuldata *to);
++void	linux_seccomp_free(struct linux_emuldata *em);
++int	linux_seccomp_count(struct linux_emuldata *em);
++#endif /* _KERNEL */
++
++#endif /* !_LINUX_SECCOMP_H_ */
+diff --git a/sys/compat/linux/linux_siginfo.h b/sys/compat/linux/linux_siginfo.h
+index f254b6a2..e18badb4 100644
+--- a/sys/compat/linux/linux_siginfo.h
++++ b/sys/compat/linux/linux_siginfo.h
+@@ -199,6 +199,12 @@ union __sifields {
+ 		l_long		_band;	/* POLL_IN,POLL_OUT,POLL_MSG */
+ 		l_int		_fd;
+ 	} _sigpoll;
++
++	struct {
++		l_uintptr_t	_call_addr;	/* calling user insn */
++		l_int		_syscall;	/* triggering system call number */
++		l_uint		_arch;		/* AUDIT_ARCH_* of syscall */
++	} _sigsys;
+ };
+ 
+ typedef struct l_siginfo {
+@@ -229,6 +235,9 @@ _Static_assert(sizeof(l_siginfo_t) == LINUX_SI_MAX_SIZE, "l_siginfo_t size");
+ #define	lsi_addr	_sifields._sigfault._addr
+ #define	lsi_band	_sifields._sigpoll._band
+ #define	lsi_fd		_sifields._sigpoll._fd
++#define	lsi_call_addr	_sifields._sigsys._call_addr
++#define	lsi_syscall	_sifields._sigsys._syscall
++#define	lsi_arch	_sifields._sigsys._arch
+ 
+ #endif /* _LINUX_SIGINFO_H_ */
+ 
+diff --git a/sys/compat/linux/linux_signal.c b/sys/compat/linux/linux_signal.c
+index 2318cfcc..60ee8696 100644
+--- a/sys/compat/linux/linux_signal.c
++++ b/sys/compat/linux/linux_signal.c
+@@ -56,6 +56,8 @@
+ #include <compat/linux/linux_util.h>
+ #include <compat/linux/linux_emul.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
++#include <compat/linux/linux_seccomp.h>
+ 
+ static int	linux_pksignal(struct thread *td, int pid, int sig,
+ 		    ksiginfo_t *ksi);
+@@ -557,6 +559,7 @@ linux_kill(struct thread *td, struct linux_kill_args *args)
+ 	else
+ 		sig = 0;
+ 
++	args->pid = linux_ns_pid_in(td, args->pid);
+ 	if (args->pid > PID_MAX)
+ 		return (linux_psignal(td, args->pid, sig));
+ 	else
+@@ -764,6 +767,19 @@ siginfo_to_lsiginfo(const siginfo_t *si, l_siginfo_t *lsi, l_int sig)
+ 			lsi->lsi_addr = PTROUT(si->si_addr);
+ 			break;
+ 
++		case LINUX_SIGSYS:
++			if (si->si_code != LINUX_SYS_SECCOMP) {
++				lsi->lsi_pid = si->si_pid;
++				lsi->lsi_uid = si->si_uid;
++				break;
++			}
++			/* From a seccomp filter: si_errno is its data. */
++			lsi->lsi_errno = si->si_errno;
++			lsi->lsi_call_addr = PTROUT(si->si_addr);
++			lsi->lsi_syscall = si->si_syscall;
++			lsi->lsi_arch = LINUX_SECCOMP_ARCH;
++			break;
++
+ 		default:
+ 			lsi->lsi_pid = si->si_pid;
+ 			lsi->lsi_uid = si->si_uid;
+diff --git a/sys/compat/linux/linux_time.c b/sys/compat/linux/linux_time.c
+index f4dd26dd..d397c1c1 100644
+--- a/sys/compat/linux/linux_time.c
++++ b/sys/compat/linux/linux_time.c
+@@ -55,6 +55,7 @@ __KERNEL_RCSID(0, "$NetBSD: linux_time.c,v 1.14 2006/05/14 03:40:54 christos Exp
+ 
+ #include <compat/linux/linux_dtrace.h>
+ #include <compat/linux/linux_misc.h>
++#include <compat/linux/linux_ns.h>
+ #include <compat/linux/linux_time.h>
+ #include <compat/linux/linux_util.h>
+ 
+@@ -367,7 +368,8 @@ linux_common_clock_gettime(struct thread *td, clockid_t which,
+ 			p = td->td_proc;
+ 			PROC_LOCK(p);
+ 		} else {
+-			error = pget(pid, PGET_CANSEE, &p);
++			error = pget(linux_ns_pid_in(td, pid), PGET_CANSEE,
++				    &p);
+ 			if (error != 0)
+ 				return (EINVAL);
+ 		}
+@@ -584,7 +586,8 @@ linux_common_clock_getres(struct thread *td, clockid_t which,
+ 		case CLOCK_PROCESS_CPUTIME_ID:
+ 			pid = LINUX_CPUCLOCK_ID(which);
+ 			if (pid != 0) {
+-				error = pget(pid, PGET_CANSEE, &p);
++				error = pget(linux_ns_pid_in(td, pid), PGET_CANSEE,
++				    &p);
+ 				if (error != 0)
+ 					return (EINVAL);
+ 				PROC_UNLOCK(p);
+diff --git a/sys/compat/linux/linux_xattr.c b/sys/compat/linux/linux_xattr.c
+index 267caded..a54ae703 100644
+--- a/sys/compat/linux/linux_xattr.c
++++ b/sys/compat/linux/linux_xattr.c
+@@ -116,8 +116,13 @@ xattr_to_extattr(const char *uattrname, int *attrnamespace, char *attrname)
+ 	for (*attrnamespace = EXTATTR_NAMESPACE_USER;
+ 	    *attrnamespace < nitems(extattr_namespace_names);
+ 	    (*attrnamespace)++) {
+-		if (bcmp(uname, extattr_namespace_names[*attrnamespace],
+-		    dot - uname + 1) == 0) {
++		/*
++		 * By the end of both, not by the length of what the program
++		 * wrote: with that, a name longer than the one it is held
++		 * against ("security" against "user") read past its end.
++		 */
++		if (strcmp(uname, extattr_namespace_names[*attrnamespace]) ==
++		    0) {
+ 			dot++;
+ 			len = strlen(dot) + 1;
+ 			bcopy(dot, attrname, len);
+diff --git a/sys/modules/linux_common/Makefile b/sys/modules/linux_common/Makefile
+index 0ef99386..a7bd35ed 100644
+--- a/sys/modules/linux_common/Makefile
++++ b/sys/modules/linux_common/Makefile
+@@ -5,7 +5,8 @@
+ 
+ KMOD=	linux_common
+ SRCS=	linux_common.c linux_mib.c linux_mmap.c linux_util.c linux_emul.c \
+-	linux_dummy.c linux_errno.c linux_netlink.c \
++	linux_dummy.c linux_errno.c linux_netlink.c linux_ns.c \
++	linux_seccomp.c \
+ 	linux.c device_if.h vnode_if.h bus_if.h opt_inet6.h opt_inet.h
+ 
+ .if ${MACHINE_CPUARCH} == "amd64"

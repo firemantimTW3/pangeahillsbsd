@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to PangeaHillsBSD
+Comment=What is on this desktop and how to use it
+Exec=xdg-open /usr/local/share/pangeahillsbsd/welcome.html
+Icon=pangeahillsbsd
+Categories=System;Documentation;
+Keywords=help;readme;manual;about;

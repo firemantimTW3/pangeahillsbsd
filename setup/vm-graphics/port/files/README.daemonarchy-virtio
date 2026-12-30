@@ -1,0 +1,66 @@
+Daemonarchy VirtIO DRM integration
+=================================
+
+patch-daemonarchy-virtio combines the existing generated LinuxKPI options fix
+with the Linux 6.12 VirtIO DRM port from freebsd/drm-kmod PR #499 at
+ae8fc4c421eb4c0d6d9e0821ea6b070e8aec8199. Upstream now reviews the restructured
+6.13 implementation in PR #517; this integration keeps the release's 6.12.110
+DRM core shared with its NVIDIA DRM companion.
+
+Adaptations for 6.12.110 and FreeBSD CURRENT 1600027:
+- Guard the current fbdev deferred-I/O code/label on Linux.
+- Use base LinuxKPI's dma_sync_sgtable_for_device and vmemdup_user instead of
+  the older compatibility definitions.
+- Generate opt_linuxkpi.h and include common LinuxKPI configuration for VirtIO
+  as well as the existing modules.
+
+Imported Linux files retain their licenses; new FreeBSD glue retains MIT.
+The source archive stays pinned to drm_v6.12.110_1. This patch adds no binary
+objects, generated architecture links, private credentials or moving downloads.
+
+Native amd64 testport passed stage QA, plist checks, install/deinstall and
+package install/deinstall on the matching October 12 snapshot. An isolated
+QEMU/KVM guest using the matching modules rendered Hyprland 0.56.2, accepted
+keyboard/pointer input, switched resolution and rebooted into Hyprland again.
+Final packaged-image and physical GPU regression qualification remain required.
+
+VirGL acceleration uses a host display such as virtio-vga-gl or
+virtio-gpu-gl-pci. For 2D-only devices, Mesa kms_swrast needs the retained
+dumb-buffer render-node patch. Revision 10 applies that patch to amd64 as
+well as aarch64. Before this correction, the amd64 live desktop aborted
+after DRM_IOCTL_MODE_CREATE_DUMB returned EACCES on its render node; the same
+operation succeeded on its primary node. A fresh native revision 10 build
+and packaged-image desktop acceptance are required to qualify the correction.
+Load virtio_gpu_drm during rc startup, never from loader.conf. Venus/Vulkan,
+multi-head and module unloading are not qualified by these checks.
+
+Framebuffer object extents
+--------------------------
+
+The custom VirtIO framebuffer callback validates its complete byte range
+against the looked-up GEM object before creating the framebuffer. The check
+includes pitch, offset and the visible bytes of the final row, uses 64-bit
+arithmetic, and releases the lookup reference when refusing an invalid range.
+It preserves the driver's framebuffer container and its fence field.
+
+The port's test target runs 23 cases against that production extent helper,
+including exact fits, a short object, padded rows, nonzero offsets and ranges
+above 4 GiB. Native kernel/device ioctl, package installation and display
+acceptance are separate requirements for the changed module.
+
+Native object-extent control
+----------------------------
+
+files/test-virtio-fb-device.c is an explicit disposable-VM device control.
+Compile it against the observed libdrm headers, then pass the primary DRM node
+and --disposable-virtio-test. It refuses drivers other than virtio_gpu and
+requires the expected 64x64 dumb-buffer geometry. It creates/removes framebuffers
+without modesetting or changing active scanout. Two positive cases surround four
+ordinary, core-admissible object-range refusal cases. Every unexpected accepted
+framebuffer is removed before reporting failure.
+
+The core already rejects ranges whose pitch/height/offset exceed its 32-bit
+limit. Those controller overflow cases alone cannot prove the new custom
+callback guard is active. This device control instead uses an extra row, a
+four-byte offset, a doubled stride and an object-sized offset, all below that
+core limit. Actual before/after native device results remain required.

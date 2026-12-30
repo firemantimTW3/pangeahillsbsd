@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PangeaHillsBSD Themes
+Comment=Colours, wallpaper, lock screen and terminal, changed together
+Exec=/usr/local/bin/pangeahills-theme --picker
+Icon=preferences-desktop-theme-global
+Categories=Settings;DesktopSettings;
+Keywords=theme;colour;color;wallpaper;dark;light;

@@ -1,0 +1,5 @@
+[General]
+type=image
+background=/usr/local/share/wallpapers/PangeaHillsBSD/contents/images/3840x2160.png
+showlogo=shown
+logo=/usr/local/share/pangeahillsbsd/logo.svg

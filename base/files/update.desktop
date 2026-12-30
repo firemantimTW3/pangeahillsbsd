@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Update PangeaHillsBSD
+Comment=FreeBSD and every program, with a snapshot first
+Exec=konsole -e /usr/local/bin/pangeahills-update --wait
+Icon=system-software-update
+Categories=System;
+Keywords=update;upgrade;pkg;

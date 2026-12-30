@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""One theme for the whole desktop: Plasma's colours, wallpaper, lock screen and new Konsole windows.
+
+    pangeahills-theme               the picker, a window with a small picture of each theme
+    pangeahills-theme --list        the themes, and which one is on (--json for programs)
+    pangeahills-theme --current     only the name of the one that is on
+    pangeahills-theme --set NAME    switch
+"""
+import argparse, json, os, shutil, subprocess, sys, tempfile
+
+SHARE = os.environ.get("PANGEAHILLS_SHARE", "/usr/local/share")
+PICKER = os.path.join(SHARE, "pangeahillsbsd/ThemePicker.qml")
+SCHEME = ["--file", "kdeglobals", "--group", "General", "--key", "ColorScheme"]
+PROFILE = ["--file", "konsolerc", "--group", "Desktop Entry", "--key", "DefaultProfile"]
+LOCK = ["--file", "kscreenlockerrc", "--group", "Greeter"]
+LOCK_IMAGE = LOCK + ["--group", "Wallpaper", "--group", "org.kde.image", "--group", "General", "--key", "Image"]
+
+
+def themes():
+    with open(os.path.join(SHARE, "pangeahillsbsd/themes.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def run(*argv):
+    return subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+
+def need(what, *argv):
+    r = run(*argv)
+    if r.returncode:
+        raise SystemExit("%s: %s" % (what, (r.stderr or r.stdout).strip()[-300:] or "exit %d" % r.returncode))
+
+
+def current(have):
+    """The theme whose colours Plasma has on; "" when they are someone else's."""
+    ident = run("kreadconfig6", *SCHEME).stdout.strip()
+    return next((t["name"] for t in have if t["ident"] == ident), "")
+
+
+def find(wanted, have):
+    """By name or by label, as a person would type it."""
+    slug = "-".join(wanted.lower().split())
+    return next((t for t in have if slug in (t["name"], "-".join(t["label"].lower().split()))), None)
+
+
+def switch(theme):
+    picture = os.path.join(SHARE, "wallpapers", theme["ident"])
+    need("Plasma did not take the theme", "plasma-apply-lookandfeel", "-a", theme["package"])
+    need("Plasma did not take the colours", "plasma-apply-colorscheme", theme["ident"])
+    need("Plasma did not take the wallpaper", "plasma-apply-wallpaperimage", picture)
+    need("the lock screen was not set", "kwriteconfig6", *LOCK, "--key", "WallpaperPlugin", "org.kde.image")
+    need("the lock screen was not set", "kwriteconfig6", *LOCK_IMAGE, "file://" + picture + "/")
+    need("Konsole was not set", "kwriteconfig6", *PROFILE, theme["ident"] + ".profile")
+    # for our own programs that are not KDE's: the theme's colour table, in the layout Omarchy uses
+    folder = os.path.expanduser("~/.local/state/pangeahillsbsd/current/theme")
+    os.makedirs(folder, exist_ok=True)
+    shutil.copyfile(os.path.join(SHARE, "pangeahillsbsd/themes", theme["name"] + ".toml"), os.path.join(folder, "colors.toml.new"))
+    os.replace(os.path.join(folder, "colors.toml.new"), os.path.join(folder, "colors.toml"))
+
+
+def rows(have):
+    on = current(have)
+    return [dict(t, current=t["name"] == on) for t in have]
+
+
+def picker(have):
+    with tempfile.TemporaryDirectory() as folder:
+        # The window reads its list from a small script beside a copy of itself: plain QML may not read files.
+        shutil.copyfile(PICKER, os.path.join(folder, "ThemePicker.qml"))
+        with open(os.path.join(folder, "themes.js"), "w", encoding="utf-8") as f:
+            f.write(".pragma library\nvar themes = %s;\nvar command = %s;\n" % (json.dumps(rows(have)), json.dumps(
+                "%s %s --set " % (sys.executable, os.path.abspath(__file__)))))
+        return subprocess.run(["qml6", os.path.join(folder, "ThemePicker.qml")]).returncode
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--set", metavar="NAME")
+    for flag in ("--list", "--current", "--picker"):
+        g.add_argument(flag, action="store_true")
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    have = themes()
+    if a.list and a.json:
+        print(json.dumps([{k: t[k] for k in ("name", "label", "light", "current")} for t in rows(have)]))
+    elif a.list:
+        for t in rows(have):
+            print("%s %-16s %s" % ("*" if t["current"] else " ", t["name"], t["label"]))
+    elif a.current:
+        print(current(have))
+    elif a.set:
+        theme = find(a.set, have)
+        if not theme:
+            raise SystemExit("no theme called '%s'; --list shows them" % a.set)
+        switch(theme)
+        if current(themes()) != theme["name"]:
+            raise SystemExit("the switch ran, but Plasma does not report the new colours")
+        print("now " + theme["label"])
+    else:
+        return picker(have)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

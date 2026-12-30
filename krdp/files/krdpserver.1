@@ -1,0 +1,118 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\" Written for the package of PangeaHillsBSD from what krdpserver 6.8.4 says of itself (--help); KDE ships no manual page.
+.Dd December 29, 2026
+.Dt KRDPSERVER 1
+.Os
+.Sh NAME
+.Nm krdpserver
+.Nd KDE's RDP server for the current desktop session
+.Sh SYNOPSIS
+.Nm
+.Op Fl u Ar username
+.Op Fl p Ar password
+.Op Fl -address Ar address
+.Op Fl -port Ar port
+.Op Fl -certificate Ar file
+.Op Fl -certificate-key Ar file
+.Op Fl -monitor Ar index | Fl -virtual-monitor Ar data
+.Op Fl -mode Ar mode
+.Op Fl -quality Ar quality
+.Op Fl -adaptive-quality | -static-quality
+.Op Fl -plasma
+.Nm
+.Fl h | -help | -help-all | v | -version | -author
+.Sh DESCRIPTION
+.Nm
+is the server of KDE's KRdp: it shows the desktop session it is started in
+to a program that speaks the RDP protocol, and takes that program's mouse
+and keyboard.
+On this system it is normally started by
+.Xr pangeahills-rdp 1 ,
+which sets it up first; this page lists what
+.Nm
+accepts when started by hand.
+It describes version 6.8.4.
+.Pp
+What is not given on the command line is read from the settings that KDE's
+settings page for the remote desktop server writes.
+.Pp
+The options are:
+.Bl -tag -width Ds
+.It Fl u Ar username , Fl -username Ar username
+The name to sign in with.
+.It Fl p Ar password , Fl -password Ar password
+The password to sign in with.
+Needs
+.Fl u
+as well.
+A password given here can be seen by others in the list of running
+programs.
+.It Fl -address Ar address
+The address to listen on.
+The default is 0.0.0.0, every address of the computer.
+.It Fl -port Ar port
+The port to listen on.
+The default is 3389.
+.It Fl -certificate Ar file
+The TLS certificate to use.
+.It Fl -certificate-key Ar file
+The key of that certificate.
+When no certificate and key are given, a temporary certificate is made.
+.It Fl -monitor Ar index
+The number of the screen to show.
+.It Fl -virtual-monitor Ar data
+Make a new screen that exists only for the connection, given as
+.Ar WIDTH Ns x Ns Ar HEIGHT Ns @ Ns Ar SCALE ,
+for example
+.Ql 1920x1080@1 .
+Cannot be used together with
+.Fl -monitor .
+.It Fl -mode Ar mode
+How the desktop is offered:
+.Cm RemoteAccess ,
+.Cm SharedAccess
+or
+.Cm AdditionalDisplay .
+.It Fl -quality Ar quality
+The quality of the picture, from 0 (lowest) to 100 (highest).
+With adaptive quality, which is the default, this is the upper bound; with
+.Fl -static-quality
+it is the quality.
+.It Fl -adaptive-quality
+Change the quality while running to suit the connection, up to
+.Fl -quality .
+On by default; it only matters when the settings switched it off.
+.It Fl -static-quality
+Keep the quality at
+.Fl -quality .
+.It Fl -plasma
+Take the picture from, and send the input to, Plasma's window manager
+directly instead of through the desktop portal.
+With it nobody has to approve the sharing at the desk.
+.It Fl h , Fl -help
+Print the options.
+.Fl -help-all
+adds those every Qt program has.
+.It Fl v , Fl -version
+Print the version.
+.It Fl -author
+Print who wrote it.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.config/krdpserverrc
+The settings written by KDE's settings page.
+.El
+.Sh SEE ALSO
+.Xr pangeahills-rdp 1
+.Sh AUTHORS
+.Nm
+is part of KRdp, written by
+.An the KDE community .
+This page is not KDE's: it was written for this package from the program's
+own help text.
+.Sh CAVEATS
+FreeBSD has no package of KRdp.
+This one is built from KDE's sources with one change that lets it run on
+FreeBSD, together with the server parts of FreeRDP it needs.
+After an update of Plasma or Qt it may have to be built again.

@@ -1,0 +1,4 @@
+# PangeaHillsBSD: one line a minute about the Linux layer into /var/log/pangeahills-linux.log (linux-sandbox/README.md). It only looks.
+SHELL=/bin/sh
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+* * * * * root /usr/local/libexec/pangeahillsbsd/pangeahills-linux-log

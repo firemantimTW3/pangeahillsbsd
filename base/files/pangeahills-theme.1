@@ -1,0 +1,57 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 29, 2026
+.Dt PANGEAHILLS-THEME 1
+.Os
+.Sh NAME
+.Nm pangeahills-theme
+.Nd one theme for the whole desktop
+.Sh SYNOPSIS
+.Nm
+.Nm
+.Fl -list Op Fl -json
+.Nm
+.Fl -current
+.Nm
+.Fl -set Ar name
+.Sh DESCRIPTION
+.Nm
+switches Plasma's colours, the wallpaper, the lock screen and the colours
+of new Konsole windows together, to one of the themes that came with this
+desktop.
+Without an option it opens the picker, a window with a small picture of
+each theme; that is what
+.Dq Themes
+in the start menu runs.
+.Pp
+The options are:
+.Bl -tag -width "--set name"
+.It Fl -list
+Print the themes, and which one is on.
+With
+.Fl -json
+the list is printed as JSON, for programs.
+.It Fl -current
+Print only the name of the theme that is on.
+.It Fl -set Ar name
+Switch to the theme
+.Ar name .
+.El
+.Pp
+It changes the settings of the person who runs it and of nobody else, and
+must be run inside their Plasma session.
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /usr/local/share/pangeahillsbsd/themes.json
+The themes.
+.It Pa ~/.local/state/pangeahillsbsd/current/theme/colors.toml
+The colours of the theme that is on, for programs that are not KDE's.
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh AUTHORS
+.An -nosplit
+Written by
+.An Tim Bennett
+with Claude (Anthropic's AI model) as coding agent.
+The colours of several themes come from Omarchy (MIT licence); see
+.Pa /usr/local/share/pangeahillsbsd/CREDITS.md .

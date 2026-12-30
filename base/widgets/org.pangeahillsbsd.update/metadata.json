@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "Says when updates are waiting and starts the update, with a snapshot first",
+        "Icon": "system-software-update",
+        "Id": "org.pangeahillsbsd.update",
+        "Name": "PangeaHillsBSD Updates",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

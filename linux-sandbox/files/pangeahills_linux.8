@@ -1,0 +1,172 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 29, 2026
+.Dt PANGEAHILLS_LINUX 8
+.Os
+.Sh NAME
+.Nm pangeahills_linux ,
+.Nm pangeahills-linux-log
+.Nd the Linux layer with seccomp filters and namespaces, and its log
+.Sh SYNOPSIS
+.Nm service pangeahills_linux
+.Cm start | status
+.Nm /usr/local/libexec/pangeahillsbsd/pangeahills-linux-log
+.Op Fl -show
+.Pp
+In
+.Xr rc.conf 5 :
+.Cd pangeahills_linux_enable="YES"
+.Sh DESCRIPTION
+.Fx
+runs programs made for Linux through the kernel modules described in
+.Xr linux 4 .
+Those have no seccomp filters and no Linux namespaces, which the sandbox of
+Chromium-based browsers is made of.
+The package
+.Sy pangeahillsbsd-linux-sandbox
+holds the same four modules
+.Pq Pa linux_common , linux64 , linux , linprocfs
+built from
+.Fx Ns 's
+own sources with a patch that adds:
+.Bl -bullet -compact
+.It
+seccomp filters
+.Pq Xr seccomp 2 No on Linux
+for Linux programs;
+.It
+the user, pid and network namespaces a browser's sandbox asks for, to the
+extent that sandbox uses them;
+.It
+the two settings that let such a program change its root without
+privilege, kept to programs that are in a user namespace of their own.
+.El
+.Pp
+What exactly is and is not there is in the
+.Pa README.md
+named under
+.Sx FILES .
+.Pp
+The modules fit one kernel only: the one they were built for.
+The script
+.Nm
+loads them early in the start of the computer, in place of
+.Fx Ns 's
+own, and only when the running kernel is that very kernel.
+After an update of the kernel it loads nothing,
+.Fx Ns 's
+own layer comes as always, and Linux programs run without seccomp and
+namespaces until the package has been built and installed again
+(the update tool of this desktop does that).
+Nothing is ever taken out of a running kernel, so
+.Cm stop
+does nothing.
+.Pp
+.Cm status
+prints which layer is in the kernel:
+.Bl -tag -width "mixed" -compact
+.It ours
+all four modules, from this package;
+.It stock
+.Fx Ns 's
+own;
+.It none
+no Linux layer is loaded;
+.It mixed
+some of each, which must not be and is said loudly.
+.El
+.Ss Building it again by hand
+As an ordinary user, with
+.Fx Ns 's
+kernel sources installed
+.Pq Ql pkg install FreeBSD-src-sys ,
+in the folder of the installer:
+.Pp
+.Dl sh linux-sandbox/build.sh
+.Dl sudo sh linux-sandbox/install.sh
+.Pp
+and restart the computer.
+.Ql sudo sh linux-sandbox/install.sh remove
+takes the package away again;
+.Fx Ns 's
+own layer is back from the next start on.
+.Ss The log
+.Nm pangeahills-linux-log
+is run by
+.Xr cron 8
+once a minute and adds one line of JSON to its log.
+It only looks: which layer is loaded, how much memory the layer holds, how
+many Linux programs run and how many of them are under a filter or in a
+namespace (each browser's room counted by itself), and what the kernel said
+since the last look: a system call that a filter refused by ending the
+program, a program in a jail that ended by a signal, a panic the computer
+came back from.
+What is wrong in one look is named in the line's
+.Va problems .
+With
+.Fl -show
+the line is printed and nothing is written.
+.Sh SYSCTL VARIABLES
+.Bl -tag -width Ds
+.It Va compat.linux.sandbox
+1 where this layer is loaded; the variable does not exist in
+.Fx Ns 's
+own.
+.It Va compat.linux.sandbox_chroot_any
+Set to 1, the two settings below hold for every program as they do in
+plain
+.Fx ,
+not only for a Linux program in its own user namespace.
+The default is 0.
+.It Va security.bsd.unprivileged_chroot , kern.chroot_allow_open_directories
+.Fx Ns 's
+own variables, set by
+.Nm
+when it loads the layer, because the browser's sandbox changes its root
+without privilege.
+.It Va compat.linux.debug
+.Fx Ns 's
+own.
+What the layer says about seccomp goes through it, so the log above sees
+nothing of that when it is 0.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /boot/modules/pangeahillsbsd-linux/
+The four modules, and
+.Pa built-for :
+the kernel they are for.
+.It Pa /etc/rc.d/pangeahills_linux
+The script.
+.It Pa /var/log/pangeahills-linux.log
+The log, turned over by
+.Xr newsyslog 8 .
+.It Pa /usr/local/share/pangeahillsbsd/linux-sandbox/
+The patch, the build script, and
+.Pa README.md
+with the full account of what was added, how it was tested and what is
+missing.
+.El
+.Sh SEE ALSO
+.Xr pangeahills-edge 1 ,
+.Xr linux 4 ,
+.Xr rc.conf 5 ,
+.Xr jail 8
+.Sh AUTHORS
+.An -nosplit
+Designed and written by
+.An Tim Bennett
+together with Claude (Anthropic's AI model, as coding agent).
+The modules are
+.Fx Ns 's ,
+under
+.Fx Ns 's
+licence, with this patch.
+.Sh SECURITY CONSIDERATIONS
+This is new kernel code that programs from the internet talk to directly.
+It was read twice by other AI models and tested as its
+.Pa README.md
+describes; it has not been reviewed by
+.Fx Ns 's
+developers and is not part of
+.Fx .
+A jail around the Linux program should stay the outer wall.

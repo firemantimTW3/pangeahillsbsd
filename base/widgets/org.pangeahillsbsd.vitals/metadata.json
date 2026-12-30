@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "Free memory, ZFS cache, processor load and temperature (FreeBSD)",
+        "Icon": "utilities-system-monitor",
+        "Id": "org.pangeahillsbsd.vitals",
+        "Name": "Vitals",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

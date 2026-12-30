@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Remote Desktop Server
+GenericName=Share this desktop (RDP)
+Comment=Let another computer see and use this desktop until you stop it
+Exec=/usr/local/bin/pangeahills-rdp start
+Icon=krfb
+Terminal=false
+Categories=Network;RemoteAccess;
+Actions=stop;setup;
+
+[Desktop Action stop]
+Name=Stop sharing
+Exec=/usr/local/bin/pangeahills-rdp stop
+
+[Desktop Action setup]
+Name=Names and passwords
+Exec=/usr/local/bin/pangeahills-rdp setup

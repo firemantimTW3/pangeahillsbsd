@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""Update FreeBSD's packages and this desktop's kernel parts, in a terminal: shows the plan, asks, takes a snapshot, updates, checks.
+
+    pangeahills-update                    (--wait keeps the window open at the end)
+    pangeahills-update updates [--check]  what waits, as JSON, for the panel button; never asks for a password
+
+Looking needs no password: it uses package lists of its own in ~/.cache. The update itself runs through sudo.
+The way back from any update is the boot environment before-update-… that is made first (boot menu, or bectl activate).
+"""
+import argparse, contextlib, datetime, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time
+
+PKG, BECTL = "/usr/local/sbin/pkg", "/sbin/bectl"
+SYSTEM_DB, SYSTEM_LISTS = "/var/db/pkg/local.sqlite", "/var/db/pkg/repos"
+ENV = {"PATH": "/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "ASSUME_ALWAYS_YES": "yes"}
+FRESH = 600                            # seconds the package lists are taken as current
+STALE, RETRY = 24 * 3600, 3600         # when the panel button should look again
+SHOWN = ("FreeBSD-kernel-generic", "FreeBSD-runtime", "plasma6-plasma-desktop", "plasma6-kwin", "qt6-base", "mesa-dri",
+         "nvidia-driver", "firefox", "chromium", "konsole", "dolphin")
+# After these the computer has to be restarted
+SYSTEM = re.compile(r"(FreeBSD-.*|.*-kmod(-.*)?|drm-.*|nvidia-.*|gpu-firmware-.*|wifi-firmware-.*)")
+SESSION = re.compile(r"(plasma6-.*|kf6-.*|qt6-.*|sddm|mesa-.*|wayland|xwayland|dbus|polkit|consolekit2)")
+PLASMA = ("/usr/local/bin/kwin_wayland", "/usr/local/bin/plasmashell")
+KINDS = {"INSTALLED": "install", "UPGRADED": "upgrade", "DOWNGRADED": "downgrade", "REINSTALLED": "reinstall", "REMOVED": "remove"}
+NOTHING = ("Your packages are up to date.", "The most recent versions of packages are already installed")
+SAGA = '''
+    Gáttir allar, áðr gangi fram,
+    um skoðask skyli.
+
+    At every doorway, before going forward,
+    one should look around.
+                                  Hávamál, 1
+'''
+SNAPSHOT = re.compile(r"before-update-[0-9]{8}-[0-9]{6}")
+KEEP, KEEP_DAYS = 5, 30                # snapshots of ours that stay: the newest five, and any younger than a month
+# The Linux layer: kernel modules of this desktop that fit one kernel only. Built again when FreeBSD's kernel is a new one.
+LAYER = "/boot/modules/pangeahillsbsd-linux/built-for"       # the kernel they were built for, as uname -v says it
+KERNEL = "/boot/kernel/kernel"                               # the kernel the computer starts with next
+LAYER_BUILD = "/usr/local/share/pangeahillsbsd/linux-sandbox/build.sh"
+LAYER_OUT = "/var/db/pangeahillsbsd/linux-layer/out"
+LAYER_PACKAGE = re.compile(r"pangeahillsbsd-linux-sandbox-[0-9][0-9.]{0,20}\.pkg")
+
+
+class Stop(Exception):
+    """Why it cannot go on; the text is for the person."""
+
+
+def cache(*parts):
+    return os.path.join(os.path.expanduser("~/.cache/pangeahillsbsd/update"), *parts)
+
+
+def command(*argv, timeout=300, **kw):
+    """(exit code, output) of a program that only looks."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=timeout,
+                           env=kw.pop("env", ENV), **kw)
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+# ---- reading pkg's plan --------------------------------------------------------------------------------
+def parse_plan(text):
+    """The plan from `pkg upgrade -n`: {kind: {name: [version, new version]}}, and the download size."""
+    plan = {kind: {} for kind in KINDS.values()}
+    plan["download"] = ""
+    counted, section = {}, ""
+    for line in text.splitlines():
+        head = re.fullmatch(r"(?:New|Installed) packages (?:to be )?([A-Z]+):", line)
+        count = re.fullmatch(r"Number of packages to be (\w+): (\d+)", line)
+        if head:
+            section = KINDS.get(head[1])
+            if not section:
+                raise Stop("pkg wants something this program does not know (packages %s)" % head[1])
+        elif count:
+            counted[KINDS.get(count[1].upper(), count[1])] = int(count[2])
+        elif not line.strip():
+            section = ""
+        elif section:
+            item = re.fullmatch(r"\t(\S+): (\S+)(?: -> (\S+))?(?: \[\S+\])?(?: \(.*\))?", line)
+            if not item:
+                raise Stop("a line of pkg's plan could not be read: " + line.strip()[:120])
+            plan[section][item[1]] = [item[2], item[3] or ""]
+        size = re.fullmatch(r"(.+) to be downloaded\.", line)
+        if size:
+            plan["download"] = size[1]
+    if counted != {kind: len(plan[kind]) for kind in KINDS.values() if plan[kind]}:
+        raise Stop("pkg's plan does not add up, so it is not used")
+    if not counted and not any(words in text for words in NOTHING):
+        last = [l for l in text.splitlines() if l.strip()] or ["no answer"]
+        raise Stop("pkg gave no plan: " + last[-1].strip()[:200])
+    return plan
+
+
+def total(plan):
+    return sum(len(plan[kind]) for kind in KINDS.values())
+
+
+def digest(plan):
+    """A fingerprint of what would change."""
+    return hashlib.sha256(json.dumps({kind: plan[kind] for kind in KINDS.values()}, sort_keys=True).encode()).hexdigest()
+
+
+def needs_restart(plan):
+    return any(SYSTEM.fullmatch(n) for kind in KINDS.values() for n in plan[kind])
+
+
+def notable(plan):
+    return ["%s %s → %s" % (n, *plan["upgrade"][n]) for n in SHOWN if n in plan["upgrade"]]
+
+
+def describe(plan):
+    lines = []
+    for kind, words in (("upgrade", "Updates"), ("install", "Installs as well"), ("reinstall", "Installs again"),
+                        ("downgrade", "Goes back a version"), ("remove", "REMOVES")):
+        names = sorted(plan[kind])
+        if names:
+            lines.append("%s %d: %s%s" % (words, len(names), ", ".join(names[:12]), " and %d more" % (len(names) - 12) if len(names) > 12 else ""))
+    lines += notable(plan)
+    if plan["download"]:
+        lines.append(plan["download"] + " to download")
+    return lines
+
+
+# ---- the Linux layer -----------------------------------------------------------------------------------
+def kernel_named(path=None):
+    """What uname -v will say once the kernel in this file runs; "" when the file does not say."""
+    try:
+        with open(path or KERNEL, "rb") as f:
+            found = re.search(rb"@\(#\)(FreeBSD [\x20-\x7e\n]{5,400})\x00", f.read())
+    except OSError:
+        return ""
+    return " ".join(found[1].decode("ascii").split()) if found else ""
+
+
+def layer(running=None):
+    """"": not installed here. "build": the computer's kernel is another than it was built for, so it must be built again.
+    "restart": it fits the kernel on the disk and comes with the next start. "ok": it is in use."""
+    try:
+        with open(LAYER, encoding="ascii") as f:
+            made_for = f.read().strip()
+    except (OSError, ValueError):
+        return ""
+    if not made_for or made_for != kernel_named():
+        return "build"
+    if running is None:
+        loaded = command("/sbin/sysctl", "-n", "compat.linux.sandbox") == (0, "1\n")
+        running = " ".join(os.uname().version.split()) if loaded else ""
+    return "ok" if made_for == running else "restart"
+
+
+# ---- looking, as yourself ------------------------------------------------------------------------------
+@contextlib.contextmanager
+def lists(max_age=FRESH):
+    """Gives a function that runs pkg on a copy of the list of installed packages, and on package lists of at most this age."""
+    folder, copy, stamp = cache("pkg"), cache("pkg", "local.sqlite"), cache("fetched")
+    os.makedirs(folder, exist_ok=True)
+
+    def pkg(*argv, timeout=300):
+        return command(PKG, "-o", "INSTALL_AS_USER=yes", "-o", "PKG_DBDIR=" + folder, *argv, timeout=timeout)
+
+    with open(cache("lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            age = time.time() - os.stat(stamp).st_mtime if os.path.exists(stamp) else float("inf")
+            if not 0 <= age < max_age:
+                if not os.path.exists(folder + "/repos") and os.path.isdir(SYSTEM_LISTS):
+                    shutil.rmtree(folder + "/start", ignore_errors=True)       # begin with the system's own lists: building
+                    shutil.copytree(SYSTEM_LISTS, folder + "/start")           # them from nothing takes minutes
+                    os.rename(folder + "/start", folder + "/repos")
+                code, out = pkg("update", timeout=900)
+                if code:
+                    raise Stop("the package lists could not be fetched: " + (out.strip().splitlines() or ["no answer"])[-1][:200])
+                open(stamp, "w").close()
+            shutil.copyfile(SYSTEM_DB, copy)           # pkg wants it beside the lists
+            yield pkg
+        finally:
+            if os.path.exists(copy):
+                os.remove(copy)
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            found = json.load(f)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def look(max_age=FRESH):
+    """The plan now; what it says is kept for the panel button. A failed look keeps the last good answer and says why it is old."""
+    os.makedirs(cache(), exist_ok=True)
+    status = dict(read_json(cache("updates.json")), tried=int(time.time()), error="")
+    plan = None
+    try:
+        with lists(max_age) as pkg:
+            plan = parse_plan(pkg("upgrade", "-n", "-U")[1])
+        status.update(checked=int(time.time()), count=total(plan), download=plan["download"], notable=notable(plan),
+                      restart_after=needs_restart(plan))
+    except (Stop, OSError) as e:
+        status["error"] = str(e)
+    with open(cache("updates.json.new"), "w", encoding="utf-8") as f:
+        json.dump(status, f)
+    os.replace(cache("updates.json.new"), cache("updates.json"))
+    return plan, status
+
+
+def updates(check):
+    s = look(0)[1] if check else read_json(cache("updates.json"))
+    checked = s.get("checked", 0)
+    return {"count": s.get("count"), "checked": checked, "download": s.get("download", ""), "error": s.get("error", ""),
+            "notable": s.get("notable", []), "restart_after": s.get("restart_after", False), "layer": layer(),
+            "due": time.time() - checked > STALE and time.time() - s.get("tried", 0) > RETRY}
+
+
+def ask(question):
+    try:
+        return input(question + " [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def update():
+    if os.geteuid() == 0:
+        print("Run this as yourself, not with sudo; it asks for your password when it needs it.")
+        return 1
+    print("Looking for updates…", flush=True)
+    plan, status = look()
+    if plan is None:
+        print("Could not look: " + status["error"])
+        return 1
+    ours = layer()
+    if not total(plan) and ours != "build":
+        print("Everything is up to date." + (" Restart the computer: the Linux layer for the new kernel comes with the next start." if ours == "restart" else ""))
+        return 0
+    print()
+    for line in describe(plan):
+        print("  " + line)
+    if needs_restart(plan):
+        print("  FreeBSD itself is part of this update: restart the computer afterwards.")
+    if ours == "build" or needs_restart(plan) and ours:
+        print("  The Linux layer (the browser's own sandbox) is built again for the kernel.")
+    print("\nA snapshot of the system (a boot environment) is made first; it is the way back.")
+    if not ask("\nUpdate now?"):
+        print("Nothing was changed.")
+        return 0
+    code = subprocess.run(["sudo", os.path.abspath(sys.argv[0]), "--as-root", digest(plan)]).returncode
+    look(0)                                            # so that the panel button knows
+    return code
+
+
+# ---- the update, as root -------------------------------------------------------------------------------
+def step(text):
+    print("\n== " + text, flush=True)
+
+
+def snapshots():
+    """{name: (flags, created)}"""
+    code, out = command(BECTL, "list", "-H")
+    rows = [line.split("\t") for line in out.splitlines()]
+    if code or not rows or any(len(r) != 5 for r in rows):
+        raise Stop("there are no boot environments here (FreeBSD is not on ZFS?), so there would be no way back. Nothing was changed")
+    return {r[0]: (r[1], r[4]) for r in rows}
+
+
+def too_many(there, now):
+    """Which of our own snapshots can go: not in use, older than KEEP_DAYS, and KEEP newer ones are there."""
+    ours = sorted((n for n in there if SNAPSHOT.fullmatch(n)), reverse=True)
+    old = (now - datetime.timedelta(days=KEEP_DAYS)).strftime("before-update-%Y%m%d-%H%M%S")
+    return [n for n in ours[KEEP:] if n < old and there[n][0] == "-"]
+
+
+def plasma_problems():
+    """[] when Plasma's programs can still load their libraries. They are started as nobody, only to say their version."""
+    bad = []
+    for program in PLASMA:
+        if not os.path.exists(program):
+            continue
+        code, out = command(program, "--version", timeout=60, env=dict(ENV, HOME="/var/empty", QT_QPA_PLATFORM="offscreen"),
+                            user=65534, group=65534, extra_groups=[])
+        lines = [l for l in out.splitlines() if re.search(r"not found|required by|Shared object|Undefined symbol", l)]
+        if code or lines:
+            bad.append((lines or ["%s ended with %d" % (program, code)])[0])
+    return bad
+
+
+def layer_built():
+    """The Linux layer for the kernel that is on the disk now, when the one installed is for another. A sentence for the end; ""
+    when there was nothing to do. Never stops the update: without it FreeBSD's own layer is loaded at the next start and the
+    browser runs in its room without its own sandbox."""
+    if layer() != "build":
+        return ""
+    failed = "THE BROWSER'S OWN SANDBOX IS OFF from the next start on: the Linux layer could not be built for the new kernel (%s). The browser still runs, in its room alone."
+    step("Building the Linux layer for the kernel; this takes a minute")
+    if not os.path.isfile(LAYER_BUILD):
+        return failed % "its build files are not installed"
+    code = subprocess.run(["/bin/sh", LAYER_BUILD], env=ENV, stdin=subprocess.DEVNULL).returncode
+    try:
+        made = [n for n in os.listdir(LAYER_OUT) if LAYER_PACKAGE.fullmatch(n)]
+    except OSError:
+        made = []
+    if code or len(made) != 1:
+        return failed % "the build did not finish, see above"
+    step("Installing the Linux layer")
+    code = subprocess.run([PKG, "install", "-f", "-y", "-U", os.path.join(LAYER_OUT, made[0])], env=ENV, stdin=subprocess.DEVNULL).returncode
+    if code or layer() == "build":
+        return failed % "it could not be installed, see above"
+    return "The Linux layer was built for the new kernel; it comes with the restart."
+
+
+def as_root(wanted):
+    if os.geteuid() != 0:
+        raise Stop("this part runs as root; start pangeahills-update without options")
+    with open("/var/run/pangeahillsbsd-update.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop("another update is still running")
+        step("Fetching the package lists")
+        code, out = command(PKG, "update", timeout=900)
+        if code:
+            raise Stop("the package lists could not be fetched: " + (out.strip().splitlines() or ["no answer"])[-1][:200])
+        plan = parse_plan(command(PKG, "upgrade", "-n", "-U")[1])
+        if digest(plan) != wanted:
+            print("The package lists changed since the plan was shown. It is now:")
+            for line in describe(plan) or ["nothing to update"]:
+                print("  " + line)
+            if not ask("Go on with this?"):
+                print("Nothing was changed.")
+                return 0
+        if not total(plan) and layer() != "build":
+            print("Everything is up to date already.")
+            return 0
+        there, now = snapshots(), datetime.datetime.now()
+        name = now.strftime("before-update-%Y%m%d-%H%M%S")
+        # Gáttir allar, áðr gangi fram, um skoðask skyli. (Hávamál 1)
+        step("Making the snapshot " + name)
+        command(BECTL, "create", name)
+        if name not in snapshots():                    # what is there counts, not what the command returned
+            raise Stop("no snapshot could be made, so nothing was changed")
+        for old in too_many(there, now):
+            command(BECTL, "destroy", old)
+        end = []
+        for go in (1, 2):                              # pkg renews itself first, and only then shows the rest
+            if not total(plan):
+                break
+            step("Updating %d packages" % total(plan))
+            code = subprocess.run([PKG, "upgrade", "-y", "-U"], env=ENV, stdin=subprocess.DEVNULL).returncode
+            left = parse_plan(command(PKG, "upgrade", "-n", "-U")[1])
+            if code or total(left) and not (go == 1 and set(plan["upgrade"]) == {"pkg"}):
+                raise Stop("the update did not finish (%d packages still wait). Running it again is safe; the way back is the boot environment %s" % (total(left), name))
+            restart, session = needs_restart(plan), any(SESSION.fullmatch(n) for n in plan["upgrade"])
+            end += ["Updated: %d packages." % total(plan)] + (["Restart the computer to use the new system."] if restart else
+                                                              ["Log out and in again to use the new desktop."] if session else [])
+            plan = left
+        step("Checking that Plasma still loads")
+        bad = plasma_problems()
+        if bad:
+            raise Stop("PLASMA WILL NOT START AFTER THIS UPDATE (%s). Do not log out. The way back:  sudo bectl activate %s  and restart; "
+                       "or pick %s in the boot menu" % (bad[0][:200], name, name))
+        end.append(layer_built())
+        print("\n" + "\n".join(dict.fromkeys(e for e in end if e)))
+        print("The way back, should something be wrong: the boot environment %s (boot menu, or sudo bectl activate %s)." % (name, name))
+        return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    p.add_argument("--wait", action="store_true")
+    p.add_argument("--as-root", metavar="PLAN", help=argparse.SUPPRESS)
+    p.add_argument("what", nargs="?", choices=["updates"])
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--saga", action="store_true", help=argparse.SUPPRESS)
+    a = p.parse_args(argv)
+    if a.saga:
+        print(SAGA)
+        return 0
+    if a.what == "updates":
+        print(json.dumps(updates(a.check)))
+        return 0
+    code = 1
+    try:
+        code = as_root(a.as_root) if a.as_root else update()
+    except Stop as e:
+        print("\nSTOPPED: %s" % e)
+    except KeyboardInterrupt:
+        print("\nClosed.")
+    if a.wait:
+        try:
+            input("\nPress Enter to close.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

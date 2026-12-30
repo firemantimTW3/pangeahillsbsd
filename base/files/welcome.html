@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: BSD-2-Clause -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to PangeaHillsBSD</title>
+<style>
+  :root {
+    --page: #f4f2e8; --card: #fffdf5; --ink: #22322e; --soft: #4f655c; --line: #d6d8c8;
+    --accent: #3d6049; --note: #f3ead2; --note-line: #c9a85a; --code: #e9ebdd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #16221f; --card: #1e2d2a; --ink: #ecebdd; --soft: #b1c1b6; --line: #334741;
+      --accent: #a0bfa4; --note: #2b3327; --note-line: #eaca8f; --code: #22322e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); line-height: 1.6;
+         font: 17px/1.6 "Noto Sans", "DejaVu Sans", system-ui, sans-serif; }
+  header { background: #1e2d2a url("../wallpapers/PangeaHillsBSD/contents/images/1672x941.png") center 62% / cover;
+           color: #fffbeb; }
+  header div { padding: 5.5rem 1.5rem 2rem; background: linear-gradient(transparent, rgba(22, 34, 31, .82)); }
+  header h1, header p { max-width: 43rem; margin: 0 auto; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
+  header h1 { font-size: 2.3rem; font-weight: 600; text-wrap: balance; }
+  header p { margin-top: .4rem; font-size: 1.1rem; }
+  nav { border-bottom: 1px solid var(--line); background: var(--card); }
+  nav ul { max-width: 46rem; margin: 0 auto; padding: .6rem 1.5rem; list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; }
+  main { max-width: 46rem; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
+  h2 { margin: 2.6rem 0 .6rem; font-size: 1.45rem; font-weight: 600; color: var(--accent); text-wrap: balance; }
+  h3 { margin: 1.5rem 0 .3rem; font-size: 1.05rem; }
+  a { color: var(--accent); }
+  code, pre { font-family: "Hack", "DejaVu Sans Mono", ui-monospace, monospace; font-size: .9em; background: var(--code); border-radius: 4px; }
+  code { padding: .1em .35em; }
+  pre { padding: .7rem .9rem; overflow-x: auto; }
+  dt { margin-top: .9rem; font-weight: 600; }
+  dd { margin: .1rem 0 0; color: var(--soft); }
+  .note { margin: 1.2rem 0; padding: .8rem 1.1rem; background: var(--note); border-left: 4px solid var(--note-line); border-radius: 4px; }
+  .note p { margin: .4rem 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: .45rem .6rem .45rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  blockquote { margin: 1rem 0; padding: 0 0 0 1.1rem; border-left: 3px solid var(--line); color: var(--soft); }
+  footer { max-width: 46rem; margin: 0 auto; padding: 1.2rem 1.5rem 3rem; border-top: 1px solid var(--line); color: var(--soft); font-size: .92rem; }
+</style>
+</head>
+<body>
+
+<header><div>
+  <h1>Welcome to PangeaHillsBSD</h1>
+  <p>A FreeBSD desktop. This page says what is on it and how to use it.</p>
+</div></header>
+
+<nav><ul>
+  <li><a href="#have">What you have</a></li>
+  <li><a href="#updates">Updates</a></li>
+  <li><a href="#browsers">Chrome and Edge</a></li>
+  <li><a href="#remote">Remote desktop</a></li>
+  <li><a href="#back">The way back</a></li>
+  <li><a href="#manual">The manual</a></li>
+  <li><a href="#name">The name</a></li>
+</ul></nav>
+
+<main>
+
+<p>This computer runs FreeBSD 15.2. PangeaHillsBSD is not an operating system of its own: it is an installer that took a
+plain FreeBSD to this desktop. Everything underneath is still FreeBSD, so its handbook, its package manager
+(<code>pkg</code>) and its update tools apply as they are.</p>
+
+<div class="note">
+  <p><strong>In development, not released.</strong> The tested starting point is a clean, fresh FreeBSD 15.2 on ZFS
+  with one ordinary user, on 64-bit Intel and AMD processors, and in English: the installer set this desktop to US
+  English, and no other language or keyboard layout has been tried. Expect rough edges.</p>
+</div>
+
+<h2 id="have">What you have</h2>
+<dl>
+  <dt>The desktop</dt>
+  <dd>KDE Plasma 6 on Wayland with the SDDM sign-in screen, from FreeBSD's own packages. Only people in the group
+  <code>video</code> get a desktop; to add someone later: <code>sudo pw groupmod video -m NAME</code></dd>
+  <dt>Programs</dt>
+  <dd>Firefox and Chromium, both FreeBSD's own packages. LibreOffice, Google Chrome and Microsoft Edge if you chose
+  them when installing. Anything else FreeBSD has: <code>sudo pkg install NAME</code></dd>
+  <dt>The look</dt>
+  <dd>Themes with wallpapers, in the menu as Themes or with <code>pangeahills-theme</code>; the boot menu, the sign-in
+  screen and the splash go with them.</dd>
+  <dt>Two buttons in the panel</dt>
+  <dd><em>Vitals</em>: free memory (counting what ZFS holds as cache), how busy the processor is, and its temperature.
+  Where the system does not report a value, it shows a dash, never a guess. <em>Updates</em>: what is waiting.</dd>
+  <dt>A remote desktop server</dt>
+  <dd>KRdp, if you chose it. It runs only when you start it.</dd>
+</dl>
+
+<h2 id="updates">Updates</h2>
+<p>The update button in the panel, or in a terminal:</p>
+<pre>pangeahills-update</pre>
+<p>It plans, makes a snapshot of the system (a boot environment), updates FreeBSD's packages, and checks the result.
+If an update goes wrong, the snapshot from before it is in the boot menu.</p>
+<p>After an update of the kernel it also rebuilds the Linux layer that Chrome and Edge use. Where FreeBSD itself was
+not installed as packages (pkgbase), <code>freebsd-update</code> is still yours to run.</p>
+
+<h2 id="browsers">Chrome and Edge: what you get, and what you should know</h2>
+<p>Neither browser exists for FreeBSD. Firefox and Chromium do, and both are installed. Chrome and Edge are for the
+sites, the accounts and the habits that want exactly them.</p>
+
+<h3>What you get</h3>
+<p>The browsers their makers publish for Linux, fetched from Google's and Microsoft's own servers and kept up to date
+from there, running through FreeBSD's Linux layer. Two walls stand around each:</p>
+<ul>
+  <li><strong>The room.</strong> A jail with Debian 13 and the browser in it. It reaches the internet and nothing of
+  your home network or this computer, and of your files it sees the Downloads folder only. The profile lives in the
+  room.</li>
+  <li><strong>The browser's own sandbox.</strong> Chromium locks every page's program away with two Linux features,
+  seccomp and namespaces. FreeBSD's Linux layer has neither, so elsewhere on FreeBSD these browsers start only with
+  that sandbox switched off. Here the layer is built with both added, and the sandbox is on, as it is on Linux.</li>
+</ul>
+
+<h3>What you should know</h3>
+<ul>
+  <li>The added part is new kernel code, and pages from the internet talk to it. It was written by the author with an
+  AI coding agent, read twice by other AI models, fuzzed, and used daily on the author's computers. It has not been
+  reviewed by FreeBSD's developers and is not part of FreeBSD. The room does not depend on it and stays the outer
+  wall, but a room is a jail, not a virtual machine: the browser talks to this computer's own kernel.</li>
+  <li>It replaces FreeBSD's Linux modules with patched ones built for one kernel. After an update of the kernel they
+  are built again; until then the browser runs in its room without its own sandbox.</li>
+  <li>Pages are drawn by the processor, not the graphics card, and the JavaScript engine runs without its
+  just-in-time compiler unless you switch that on: safer, and slower on heavy pages.</li>
+  <li>Files you save in the browser arrive in your Downloads folder; that is the only folder it shares with you.</li>
+  <li>Chrome and Edge are not free software. They come under their makers' terms.</li>
+</ul>
+
+<div class="note">
+<p>As with anything on the internet, use good judgement with Chrome and Edge. This way of running them makes them safer
+on FreeBSD than they are without it, but it is new work from a small project: it has not yet had the years of use and
+the professional review that prove a thing. If you would rather not trust it with your bank, your email or other
+personal information, Firefox and Chromium are right there: FreeBSD's own packages, maintained by its ports developers
+and in use by many people for many years.</p>
+</div>
+
+<p>To add the other browser later (put your login name in place of NAME, then restart):</p>
+<pre>sudo python3.12 /usr/local/share/pangeahillsbsd/installer/browser/install.py edge NAME</pre>
+<p><code>chrome</code> in place of <code>edge</code> for Google Chrome.</p>
+
+<h2 id="remote">Remote desktop</h2>
+<p>A desktop is not always used from its own chair: it may be a virtual machine, or a computer in another room. KRdp
+is KDE's own remote desktop server for Plasma on Wayland. It speaks RDP, so the other end needs nothing special:
+Windows has a client built in, and there are free ones for Mac, Linux and phones. The desktop appears in a window or
+full screen, with mouse, keyboard and text clipboard.</p>
+<p>Start it from the menu, as <em>Remote Desktop Server</em>, or in a terminal:</p>
+<table>
+  <tr><td><code>pangeahills-rdp</code></td><td>Share the desktop. The first time, KDE's settings page opens, where you add a
+  name and a password for connecting; without them nothing is shared.</td></tr>
+  <tr><td><code>pangeahills-rdp stop</code></td><td>End the sharing.</td></tr>
+  <tr><td><code>pangeahills-rdp status</code></td><td>Says <code>on</code> or <code>off</code>.</td></tr>
+</table>
+<p>Nothing is shared when the computer starts or when you sign in: only from the moment you start it until you stop
+it.</p>
+<div class="note">
+  <p><strong>It cannot log you in from afar.</strong> KRdp shares a desktop that somebody is signed in to; it cannot
+  show the sign-in screen. If you sign out, the sharing ends, and it starts again only after someone has signed in at
+  the computer itself. When you reach this computer only over the network, lock the screen instead of signing out.</p>
+</div>
+
+<h2 id="back">The way back</h2>
+<p>Before it changed anything, the installer made a boot environment called <code>before-pangeahillsbsd</code>.
+Starting the computer from it gives back the system as it was before the installation. Choose it in the boot menu,
+or:</p>
+<pre>sudo bectl activate before-pangeahillsbsd</pre>
+<p>Files in home folders are not part of it and stay as they are.</p>
+
+<h2 id="manual">The manual</h2>
+<p>Every part brings its manual page. In a terminal, <code>man pangeahillsbsd</code> is the one to start with.</p>
+<table>
+  <tr><td><code>man pangeahillsbsd</code></td><td>What was added to this FreeBSD, and where it lies</td></tr>
+  <tr><td><code>man pangeahills-update</code></td><td>Updates with a snapshot first</td></tr>
+  <tr><td><code>man pangeahills-theme</code></td><td>Switching themes</td></tr>
+  <tr><td><code>man pangeahills-edge</code></td><td>Chrome and Edge, their rooms and settings</td></tr>
+  <tr><td><code>man pangeahills_linux</code></td><td>The Linux layer with seccomp and namespaces</td></tr>
+  <tr><td><code>man pangeahills-rdp</code></td><td>The remote desktop server</td></tr>
+</table>
+<p>For FreeBSD itself, the <a href="https://docs.freebsd.org/en/books/handbook/">FreeBSD Handbook</a> is the place to
+go.</p>
+
+<h2 id="name">Why "Pangea Hills"</h2>
+<blockquote>
+<p>I live in the foothills of the Blue Ridge, in north Georgia. The Appalachians rose some 300 million years ago, when
+the continents came together to form the supercontinent Pangea, and they once stood as high as any mountains on
+Earth. Time has worn those peaks down to the rolling hills outside my window. The name is my homage to them: to what
+they were, and to how beautiful they still are.</p>
+<p>The wallpaper is that view: a photograph I took from my back deck, turned into watercolours.</p>
+<p>— Tim Bennett</p>
+</blockquote>
+
+</main>
+
+<footer>
+  <p>PangeaHillsBSD is under the BSD 2-Clause licence; parts that come from others keep their own. Who made what:
+  <code>/usr/local/share/pangeahillsbsd/CREDITS.md</code>. Tim Bennett is the author; Claude (Anthropic's AI model)
+  was the coding agent.</p>
+  <p>The source, newer versions, and the place for questions and problems:
+  <a href="https://github.com/firemantimTW3/pangeahillsbsd">github.com/firemantimTW3/pangeahillsbsd</a></p>
+</footer>
+
+</body>
+</html>

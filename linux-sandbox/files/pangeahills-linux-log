@@ -1,0 +1,198 @@
+#!/usr/local/bin/python3.12
+"""One line about PangeaHillsBSD's Linux layer, as JSON, added to /var/log/pangeahills-linux.log. Cron runs it every minute.
+
+It only looks: which layer is in the kernel, what the layer holds in memory, how the Linux programs that run are
+held (filter, namespaces; each browser's room by itself), and what the kernel said since the last look (a call a filter killed or logged, a
+program in a jail that ended by a signal, a panic the computer came back from). What is wrong in one look is named
+in "problems"; what is only wrong when it lasts (memory that stays in use with no Linux program left) is for
+whoever reads several lines. Nothing here changes anything but its own log and its own state file.
+
+    pangeahills-linux-log            add one line
+    pangeahills-linux-log --show     print the line, add nothing, remember nothing
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+LOG = "/var/log/pangeahills-linux.log"
+STATE = "/var/db/pangeahills-linux-log/state.json"
+OURS = "/boot/modules/pangeahillsbsd-linux/"
+MODULES = ("linux_common.ko", "linux64.ko", "linux.ko", "linprocfs.ko")
+ENV = {"PATH": "/sbin:/bin:/usr/sbin:/usr/bin", "LANG": "C"}
+KEEP = 3                                    # lines of the kernel's kept in one line of the log, of each kind
+BROWSERS = {"edge": "pangeahillsedge", "chrome": "pangeahillschrome"}      # each in a jail of its own (actions/pangeahills_space.py)
+
+
+def run(*argv):
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+                              env=ENV, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def layer(kldstat):
+    """Which Linux layer the kernel has, from `kldstat -v`: ours (all four modules from the package), stock, mixed or none."""
+    found = {}
+    for m in re.finditer(r"\s(\S+\.ko) \(([^)]+)\)", kldstat):
+        if m.group(1) in MODULES:
+            found[m.group(1)] = m.group(2).startswith(OURS)
+    if not found:
+        return "none"
+    if all(found.values()):
+        return "ours" if len(found) == len(MODULES) else "mixed"
+    return "mixed" if any(found.values()) else "stock"
+
+
+def in_use(vmstat):
+    """What the layer has allocated, from `vmstat -m`: {"linux_ns": [count, bytes], "linux_seccomp": [count, bytes]}."""
+    out = {}
+    for line in vmstat.splitlines():
+        f = line.split()
+        if len(f) >= 3 and f[0] in ("linux_ns", "linux_seccomp") and f[1].isdigit() and f[2].isdigit():
+            out[f[0]] = [int(f[1]), int(f[2])]
+    return out
+
+
+def held(status):
+    """How one Linux program is held, from its /proc/PID/status: (has a filter, in a user namespace, made inside a pid namespace)."""
+    seccomp = re.search(r"^Seccomp:\s*(\d+)", status, re.M)
+    spaces = re.search(r"^Namespaces:[ \t]*(.*)$", status, re.M)
+    spaces = spaces.group(1).split() if spaces else []
+    return (bool(seccomp) and seccomp.group(1) == "2", "user" in spaces, any(s.startswith("pid(") and s != "pid(1)" for s in spaces))
+
+
+def programs(ps):
+    """The Linux programs that run, from `ps -ax -o pid= -o jail= -o emul=`: [(pid, name of its jail, "-" outside of one)]."""
+    out = []
+    for line in ps.splitlines():
+        f = line.split(None, 2)
+        if len(f) == 3 and f[0].isdigit() and f[2].startswith("Linux"):
+            out.append((f[0], f[1]))
+    return out
+
+
+def said(dmesg):
+    """What the kernel said since this start of the computer that matters here, oldest first."""
+    lines = dmesg.splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if "---<<BOOT>>---" in lines[i]:
+            lines = lines[i + 1:]
+            break
+    kills = [x for x in lines if "seccomp:" in x and "killed" in x]
+    logged = [x for x in lines if "seccomp:" in x and "killed" not in x]
+    ended = [x for x in lines if "exited on signal" in x and not re.search(r"\bjid 0\b", x)]     # in a jail: Edge's room is one
+    return {"kills": kills, "logged": logged, "ended": ended}
+
+
+def fresh(now, before, boot):
+    """Of the lines `now` (one kind), those not counted yet. `before` is {"boot": ..., "n": ...} from the last look."""
+    n = before.get("n", 0) if before.get("boot") == boot else 0
+    return now if len(now) < n else now[n:]         # fewer than counted: the kernel's buffer went round, so rather all again than none
+
+
+def problems(row):
+    out = []
+    if row["layer"] != "ours":
+        out.append("layer:" + row["layer"])
+    elif not row["settings"]:
+        out.append("settings")
+    else:                                           # a browser is open and no program of it is under a filter
+        out += [name + "-unsandboxed" for name in BROWSERS if row.get(name) and not row.get(name + "_filtered")]
+    for kind in ("kills", "ended"):
+        if row[kind]:
+            out.append(kind)
+    if row.get("panic_new"):
+        out.append("panic")
+    return out
+
+
+def look(state):
+    now = int(time.time())
+    boot = re.search(r"sec = (\d+)", run("sysctl", "-n", "kern.boottime"))
+    boot = int(boot.group(1)) if boot else 0
+    row = {"t": now, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)), "boot": boot, "layer": layer(run("kldstat", "-v"))}
+    row["version"] = run("pkg", "query", "%v", "pangeahillsbsd-linux-sandbox").strip()
+    row["settings"] = [run("sysctl", "-n", n).strip() for n in ("compat.linux.sandbox", "security.bsd.unprivileged_chroot",
+                                                                 "kern.chroot_allow_open_directories")] == ["1", "1", "2"]
+    use = in_use(run("vmstat", "-m"))
+    row["ns"], row["seccomp"] = use.get("linux_ns", [0, 0])[0], use.get("linux_seccomp", [0, 0])[0]
+    row["seccomp_bytes"] = use.get("linux_seccomp", [0, 0])[1]
+
+    proc = next((f[1] for f in (line.split() for line in run("mount", "-p").splitlines()) if len(f) > 2 and f[2] == "linprocfs"), None)
+    linux = programs(run("ps", "-ax", "-o", "pid=", "-o", "jail=", "-o", "emul="))
+    row["linux"] = len(linux)
+    row["filtered"] = row["user_ns"] = row["inner"] = 0
+    for name in BROWSERS:                           # how many Linux programs run in its jail, and how many of those under a filter
+        row[name] = row[name + "_filtered"] = 0
+    rooms = {jail: name for name, jail in BROWSERS.items()}
+    for pid, jail in linux:
+        if jail in rooms:
+            row[rooms[jail]] += 1
+    for pid, jail in linux if proc else []:
+        try:
+            with open("%s/%s/status" % (proc, pid), errors="replace") as f:
+                a, b, c = held(f.read(65536))
+        except OSError:
+            continue                                # it ended meanwhile
+        row["filtered"] += a
+        if jail in rooms:
+            row[rooms[jail] + "_filtered"] += a
+        row["user_ns"] += b
+        row["inner"] += c
+
+    heard = said(run("dmesg"))
+    counts = {}
+    for kind, lines in heard.items():
+        new = fresh(lines, state.get(kind, {}), boot)
+        row[kind] = len(new)
+        if new:
+            row[kind + "_last"] = [x[:300] for x in new[-KEEP:]]
+        counts[kind] = {"boot": boot, "n": len(lines)}
+
+    try:                                            # a panic leaves /var/crash/info.N behind once the computer is up again
+        infos = sorted((os.path.getmtime(os.path.join("/var/crash", n)), n) for n in os.listdir("/var/crash") if re.fullmatch(r"info\.\d+", n))
+    except OSError:
+        infos = []
+    row["panics"] = len(infos)
+    # new: written since this start of the computer (it is saved right after the start that follows the panic), and not told yet
+    if infos and infos[-1][0] >= boot - 60 and infos[-1][1] != state.get("panic"):
+        try:
+            with open(os.path.join("/var/crash", infos[-1][1]), errors="replace") as f:
+                text = f.read(8192)
+        except OSError:
+            text = ""
+        found = re.search(r"^\s*Panic String:\s*(.*)$", text, re.M)
+        row["panic_new"] = (found.group(1) if found else infos[-1][1])[:300]
+    counts["panic"] = infos[-1][1] if infos else None
+    row["problems"] = problems(row)
+    return row, counts
+
+
+def main(argv):
+    show = "--show" in argv
+    try:
+        with open(STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    row, counts = look(state)
+    line = json.dumps(row, separators=(",", ":"), sort_keys=True)
+    if show:
+        print(line)
+        return 0
+    os.makedirs(os.path.dirname(STATE), mode=0o755, exist_ok=True)
+    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as f:
+        f.write(line + "\n")
+    with open(STATE + ".new", "w") as f:
+        json.dump(counts, f)
+    os.replace(STATE + ".new", STATE)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,168 @@
+hw.physmem: 68327305216
+hw.pagesize: 4096
+vm.stats.vm.v_free_count: 13830348
+kstat.zfs.misc.arcstats.size: 4774184472
+kstat.zfs.misc.arcstats.c_max: 67253563392
+kern.cp_time: 171704 418672 283432 16818 16205854
+vm.loadavg: { 0.35 0.28 0.28 }
+dev.cpu.7.temperature: 33.0C
+dev.cpu.7.coretemp.throttle_log: 0
+dev.cpu.7.coretemp.tjmax: 103.0C
+dev.cpu.7.coretemp.resolution: 1
+dev.cpu.7.coretemp.delta: 72
+dev.cpu.7.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.7.cx_duration_counters: 16685717649 0
+dev.cpu.7.cx_usage_counters: 1745067 0
+dev.cpu.7.cx_usage: 100.00% 0.00% last 347us
+dev.cpu.7.cx_lowest: C1
+dev.cpu.7.cx_supported: C1/1/1 C2/3/41
+dev.cpu.7.freq_levels: 4000/-1
+dev.cpu.7.freq: 1198
+dev.cpu.7.%domain: 0
+dev.cpu.7.%iommu: 
+dev.cpu.7.%parent: acpi0
+dev.cpu.7.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.7.%location: handle=\_SB_.SCK0.CP07 _PXM=0
+dev.cpu.7.%driver: cpu
+dev.cpu.7.%desc: ACPI CPU
+dev.cpu.5.temperature: 34.0C
+dev.cpu.5.coretemp.throttle_log: 0
+dev.cpu.5.coretemp.tjmax: 103.0C
+dev.cpu.5.coretemp.resolution: 1
+dev.cpu.5.coretemp.delta: 71
+dev.cpu.5.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.5.cx_duration_counters: 16715252307 0
+dev.cpu.5.cx_usage_counters: 1530366 0
+dev.cpu.5.cx_usage: 100.00% 0.00% last 1408us
+dev.cpu.5.cx_lowest: C1
+dev.cpu.5.cx_supported: C1/1/1 C2/3/41
+dev.cpu.5.freq_levels: 4000/-1
+dev.cpu.5.freq: 4409
+dev.cpu.5.%domain: 0
+dev.cpu.5.%iommu: 
+dev.cpu.5.%parent: acpi0
+dev.cpu.5.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.5.%location: handle=\_SB_.SCK0.CP06 _PXM=0
+dev.cpu.5.%driver: cpu
+dev.cpu.5.%desc: ACPI CPU
+dev.cpu.3.temperature: 33.0C
+dev.cpu.3.coretemp.throttle_log: 0
+dev.cpu.3.coretemp.tjmax: 103.0C
+dev.cpu.3.coretemp.resolution: 1
+dev.cpu.3.coretemp.delta: 72
+dev.cpu.3.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.3.cx_duration_counters: 16683528873 0
+dev.cpu.3.cx_usage_counters: 1658930 0
+dev.cpu.3.cx_usage: 100.00% 0.00% last 1454us
+dev.cpu.3.cx_lowest: C1
+dev.cpu.3.cx_supported: C1/1/1 C2/3/41
+dev.cpu.3.freq_levels: 4000/-1
+dev.cpu.3.freq: 4405
+dev.cpu.3.%domain: 0
+dev.cpu.3.%iommu: 
+dev.cpu.3.%parent: acpi0
+dev.cpu.3.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.3.%location: handle=\_SB_.SCK0.CP05 _PXM=0
+dev.cpu.3.%driver: cpu
+dev.cpu.3.%desc: ACPI CPU
+dev.cpu.1.temperature: 34.0C
+dev.cpu.1.coretemp.throttle_log: 0
+dev.cpu.1.coretemp.tjmax: 103.0C
+dev.cpu.1.coretemp.resolution: 1
+dev.cpu.1.coretemp.delta: 72
+dev.cpu.1.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.1.cx_duration_counters: 16742591576 0
+dev.cpu.1.cx_usage_counters: 1593336 0
+dev.cpu.1.cx_usage: 100.00% 0.00% last 673us
+dev.cpu.1.cx_lowest: C1
+dev.cpu.1.cx_supported: C1/1/1 C2/3/41
+dev.cpu.1.freq_levels: 4000/-1
+dev.cpu.1.freq: 3106
+dev.cpu.1.%domain: 0
+dev.cpu.1.%iommu: 
+dev.cpu.1.%parent: acpi0
+dev.cpu.1.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.1.%location: handle=\_SB_.SCK0.CP04 _PXM=0
+dev.cpu.1.%driver: cpu
+dev.cpu.1.%desc: ACPI CPU
+dev.cpu.6.temperature: 33.0C
+dev.cpu.6.coretemp.throttle_log: 0
+dev.cpu.6.coretemp.tjmax: 103.0C
+dev.cpu.6.coretemp.resolution: 1
+dev.cpu.6.coretemp.delta: 72
+dev.cpu.6.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.6.cx_duration_counters: 16641161769 0
+dev.cpu.6.cx_usage_counters: 1869828 0
+dev.cpu.6.cx_usage: 100.00% 0.00% last 186us
+dev.cpu.6.cx_lowest: C1
+dev.cpu.6.cx_supported: C1/1/1 C2/3/41
+dev.cpu.6.freq_levels: 4000/-1
+dev.cpu.6.freq: 1198
+dev.cpu.6.%domain: 0
+dev.cpu.6.%iommu: 
+dev.cpu.6.%parent: acpi0
+dev.cpu.6.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.6.%location: handle=\_SB_.SCK0.CP03 _PXM=0
+dev.cpu.6.%driver: cpu
+dev.cpu.6.%desc: ACPI CPU
+dev.cpu.4.temperature: 34.0C
+dev.cpu.4.coretemp.throttle_log: 0
+dev.cpu.4.coretemp.tjmax: 103.0C
+dev.cpu.4.coretemp.resolution: 1
+dev.cpu.4.coretemp.delta: 71
+dev.cpu.4.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.4.cx_duration_counters: 16580597082 0
+dev.cpu.4.cx_usage_counters: 2070086 0
+dev.cpu.4.cx_usage: 100.00% 0.00% last 627us
+dev.cpu.4.cx_lowest: C1
+dev.cpu.4.cx_supported: C1/1/1 C2/3/41
+dev.cpu.4.freq_levels: 4000/-1
+dev.cpu.4.freq: 4405
+dev.cpu.4.%domain: 0
+dev.cpu.4.%iommu: 
+dev.cpu.4.%parent: acpi0
+dev.cpu.4.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.4.%location: handle=\_SB_.SCK0.CP02 _PXM=0
+dev.cpu.4.%driver: cpu
+dev.cpu.4.%desc: ACPI CPU
+dev.cpu.2.temperature: 32.0C
+dev.cpu.2.coretemp.throttle_log: 0
+dev.cpu.2.coretemp.tjmax: 103.0C
+dev.cpu.2.coretemp.resolution: 1
+dev.cpu.2.coretemp.delta: 71
+dev.cpu.2.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.2.cx_duration_counters: 16699647600 0
+dev.cpu.2.cx_usage_counters: 1647182 0
+dev.cpu.2.cx_usage: 100.00% 0.00% last 218us
+dev.cpu.2.cx_lowest: C1
+dev.cpu.2.cx_supported: C1/1/1 C2/3/41
+dev.cpu.2.freq_levels: 4000/-1
+dev.cpu.2.freq: 4405
+dev.cpu.2.%domain: 0
+dev.cpu.2.%iommu: 
+dev.cpu.2.%parent: acpi0
+dev.cpu.2.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.2.%location: handle=\_SB_.SCK0.CP01 _PXM=0
+dev.cpu.2.%driver: cpu
+dev.cpu.2.%desc: ACPI CPU
+dev.cpu.0.temperature: 33.0C
+dev.cpu.0.coretemp.throttle_log: 0
+dev.cpu.0.coretemp.tjmax: 103.0C
+dev.cpu.0.coretemp.resolution: 1
+dev.cpu.0.coretemp.delta: 72
+dev.cpu.0.cx_method: C1/mwait/hwc C2/mwait/hwc/bma
+dev.cpu.0.cx_duration_counters: 16588840419 0
+dev.cpu.0.cx_usage_counters: 1688314 0
+dev.cpu.0.cx_usage: 100.00% 0.00% last 43us
+dev.cpu.0.cx_lowest: C1
+dev.cpu.0.cx_supported: C1/1/1 C2/3/41
+dev.cpu.0.freq_levels: 4000/-1
+dev.cpu.0.freq: 4409
+dev.cpu.0.%domain: 0
+dev.cpu.0.%iommu: 
+dev.cpu.0.%parent: acpi0
+dev.cpu.0.%pnpinfo: _HID=ACPI0007 _UID=0 _CID=none
+dev.cpu.0.%location: handle=\_SB_.SCK0.CP00 _PXM=0
+dev.cpu.0.%driver: cpu
+dev.cpu.0.%desc: ACPI CPU
+dev.cpu.%parent: 

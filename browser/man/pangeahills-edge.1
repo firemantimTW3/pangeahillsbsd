@@ -1,0 +1,134 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 29, 2026
+.Dt PANGEAHILLS-EDGE 1
+.Os
+.Sh NAME
+.Nm pangeahills-edge ,
+.Nm pangeahills-chrome
+.Nd Microsoft Edge or Google Chrome for Linux, each in a room of its own
+.Sh SYNOPSIS
+.Nm pangeahills-edge
+.Op Ar address
+.Nm pangeahills-edge
+.Cm update
+.Nm pangeahills-chrome
+.Op Ar address
+.Nm pangeahills-chrome
+.Cm update
+.Sh DESCRIPTION
+Neither browser exists for
+.Fx .
+These commands run the versions their makers publish for Linux, through
+.Fx Ns 's
+Linux layer, each inside a
+.Em room :
+a
+.Xr jail 8
+that holds Debian 13 and the browser and nothing of this computer's files.
+They are what the start menu entries
+.Dq Microsoft Edge
+and
+.Dq Google Chrome
+run.
+.Pp
+Without a command the browser's window is opened, on
+.Ar address
+when one is given.
+It must be started from the desktop (a Wayland session) by the person the
+room was made for; a room has one owner.
+The parts that need root are done by a helper that
+.Xr pkexec 1
+starts, and that helper accepts nothing but these commands.
+When the last window is closed the browser ends, and the room is closed
+with everything in it.
+.Pp
+With
+.Cm update
+Debian and the browser in the room are brought up to date from Debian's and
+the maker's own package sources.
+The browser has to be closed for it.
+.Ss What a room allows
+.Bl -bullet -compact
+.It
+The internet, through a network cable of the room's own.
+The firewall
+.Xr pf 4
+lets nothing from it reach the home network, a VPN of this computer, or
+this computer itself.
+.It
+Of the owner's files, the folder
+.Pa ~/Downloads
+and nothing else.
+.It
+Sound, unless switched off in the room's settings.
+.It
+No graphics card: pages are drawn by the processor.
+.El
+.Pp
+The profile (bookmarks, passwords, history) is kept inside the room, not in
+the owner's home folder, and is not part of any backup of that folder.
+.Ss The browser's own sandbox
+Chromium, which both browsers are built on, locks each page's program away
+with Linux's seccomp filters and namespaces.
+.Fx Ns 's
+Linux layer has neither, and a browser started on it runs only with that
+sandbox switched off.
+The layer described in
+.Xr pangeahills_linux 8
+adds them, so the browser's own sandbox is on, inside the room.
+When that layer is not loaded (after an update of the kernel, until it is
+built again) the browser still runs, with the room as its only wall.
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /pangeahills-edge , /pangeahills-chrome
+The rooms: a ZFS dataset each, 15 GB at most.
+.It Pa /usr/local/etc/pangeahillsbsd/edge.json , chrome.json
+Root's file about the room:
+.Va user
+(the owner),
+.Va sound
+(true or false) and
+.Va jit
+(false keeps the JavaScript engine from making machine code at run time,
+which is slower and leaves pages less to attack; true switches that back
+on).
+.It Pa /var/log/pangeahillsbsd/edge.log , chrome.log
+When the room was opened and closed, and what was refused.
+.El
+.Sh EXAMPLES
+Make a room for the user
+.Ar alice
+and put Chrome into it, with the
+.Pa install.py
+that is beside the browsers' other files in the installer:
+.Pp
+.Dl sudo python3.12 install.py chrome alice
+.Pp
+Bring Edge and its Debian up to date:
+.Pp
+.Dl pangeahills-edge update
+.Sh SEE ALSO
+.Xr linux 4 ,
+.Xr pf 4 ,
+.Xr pangeahills_linux 8 ,
+.Xr jail 8
+.Sh AUTHORS
+.An -nosplit
+Written by
+.An Tim Bennett
+with Claude (Anthropic's AI model) as coding agent.
+Microsoft Edge and Google Chrome are their makers' programs under their
+makers' terms; they are fetched from the makers' own servers and are not
+part of this software.
+.Sh CAVEATS
+A room is not a virtual machine: the browser talks to this computer's own
+kernel.
+The room's owner must have a group of their own as their first group, not
+.Li wheel .
+.Sh SECURITY CONSIDERATIONS
+The code that gives the browser its seccomp filters and namespaces is new
+kernel code that a hostile page talks to directly.
+It has not been reviewed by
+.Fx Ns 's
+developers.
+The room around the browser is the outer wall and does not depend on it.

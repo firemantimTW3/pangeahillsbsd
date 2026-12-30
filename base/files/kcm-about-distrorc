@@ -1,0 +1,5 @@
+[General]
+Name=PangeaHillsBSD
+LogoPath=/usr/local/share/icons/hicolor/scalable/apps/pangeahillsbsd.svg
+Variant=KDE Plasma on FreeBSD
+Website=https://www.FreeBSD.org
