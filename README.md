@@ -158,6 +158,9 @@ because it works for me and may be useful to someone else, or a starting point f
 not work, open an issue: I read them and mend what I can, but I cannot promise an answer or a date. For FreeBSD itself,
 its handbook and forums know far more than I do.
 
+Hardware support comes from FreeBSD, not from this installer. If a Wi-Fi card, a Bluetooth chip or another device does
+not work on plain FreeBSD, it will not work here either; FreeBSD's forums are the place to ask about it.
+
 **Contributing.** Improvements are welcome, as issues or pull requests, large or small. And nothing here needs to stay
 here: if FreeBSD's developers, or anyone else, would like to take the Linux layer's sandbox, the remote desktop build
 or any other part and do it properly, the licence is BSD 2-Clause so that they can. I would be glad to see it.
