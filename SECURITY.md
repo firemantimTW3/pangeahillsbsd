@@ -16,6 +16,7 @@ It helps to say:
 
 This is a small project, maintained in spare time, with no promise of how fast an answer comes. A report is read, and
 a confirmed flaw is fixed in the open and credited to whoever found it, unless they would rather not be named.
+A confirmed flaw that cannot be mended soon is said so in the README, so that you can decide for yourself.
 
 What is not ours to fix: flaws in FreeBSD itself, in KDE, or in Chrome and Edge. Those go to their own projects;
 tell us too if PangeaHillsBSD makes one of them worse.
