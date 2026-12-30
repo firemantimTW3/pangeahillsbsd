@@ -6,6 +6,8 @@ The sandbox is what is different here. Google Chrome and Microsoft Edge exist fo
 they start only with their own sandbox switched off. Here each runs in a room of its own with that sandbox on, as on
 Linux. The result is still FreeBSD 15.2: its handbook, its package manager and its update tools apply as they are.
 
+![The desktop on a real computer: the welcome page, freebsd.org in a second browser, a terminal and the panel's vitals](docs/desktop.jpg)
+
 **Status: in development, not released.** The tested starting point is a clean, fresh installation of FreeBSD 15.2 on ZFS
 with one ordinary user, and nothing else done to it. It has been run that way in a virtual machine (VirtIO display) and on one real
 computer with an NVIDIA card, the author's own computers only, on 64-bit Intel and AMD processors (amd64) and in English. A system that has been in use, has its own firewall rules or its own desktop is not a tested
@@ -79,7 +81,7 @@ kept up to date from there, running through FreeBSD's Linux layer. Two walls sta
 **What you should know.**
 
 - The added part is new kernel code, and pages from the internet talk to it. It was written by the author with an AI
-  coding agent, read twice by other AI models, fuzzed, and used daily on the author's computers. It has not been
+  coding agent, read twice by other AI models, fuzzed, and in use on the author's own computer since 28 December 2026. It has not been
   reviewed by FreeBSD's developers and is not part of FreeBSD. The room does not depend on it and stays the outer wall,
   but a room is a jail, not a virtual machine: the browser talks to this computer's own kernel.
 - It replaces FreeBSD's Linux modules with patched ones built for one kernel. After an update of the kernel they are
@@ -139,6 +141,20 @@ they were, and to how beautiful they still are.
 The wallpaper is that view: a photograph I took from my back deck, turned into watercolours.
 
 — Tim Bennett
+
+## Who made this, and what to expect
+
+I am not a programmer. I wanted this desktop for myself, and built it with an AI coding agent (Claude) doing the
+writing while I decided what it should do and tried it on my own computers. `AUTHORS.md` says who did what. I share it
+because it works for me and may be useful to someone else, or a starting point for someone who can do it better.
+
+**Getting help.** This is a personal project, shared as it is; there is no support desk behind it. If something does
+not work, open an issue: I read them and mend what I can, but I cannot promise an answer or a date. For FreeBSD itself,
+its handbook and forums know far more than I do.
+
+**Contributing.** Improvements are welcome, as issues or pull requests, large or small. And nothing here needs to stay
+here: if FreeBSD's developers, or anyone else, would like to take the Linux layer's sandbox, the remote desktop build
+or any other part and do it properly, the licence is BSD 2-Clause so that they can. I would be glad to see it.
 
 ## Where it lives
 

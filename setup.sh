@@ -272,6 +272,12 @@ else
     owner=${users%% *}
 
     say "${B}${C}Which parts?${N}"
+    rel=$(freebsd-version -k); rel=${rel%%-*}             # 15.2: the browsers' sandbox is kernel code, patched per release
+    if [ "$browsers" != none ] && [ ! -f "$here/linux-sandbox/patches/freebsd-$rel.patch" ]; then
+        para "Chrome and Edge are left out: their sandbox needs a patch to FreeBSD's Linux layer, and there is one for" \
+             "$(cd "$here/linux-sandbox/patches" && ls | sed 's/^freebsd-//; s/\.patch$//' | tr '\n' ' ')but none yet for FreeBSD $rel. Everything else is installed as usual."
+        browsers=none
+    fi
     if [ "$yes" = no ] && [ $office = yes ]; then yesno "LibreOffice, the office suite (1.5 GB)?" y || office=no; fi
     if [ -z "$browsers" ]; then
         text "" "Chrome and Edge exist for Linux only. Here each runs in a room of its own: a jail with Debian that" \
