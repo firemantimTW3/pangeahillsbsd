@@ -1,0 +1,77 @@
+name: Something does not work
+description: The installer stopped, or a part of the desktop misbehaves
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. This is a personal project with no support desk behind it: reports are read, and mended when that is possible.
+
+        **A security problem** (a way out of a browser's room, a kernel panic from the Linux layer) does not belong here: use *Security*, then *Report a vulnerability*, so that it stays private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what came instead. The exact words on the screen help most.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - The installer (setup.sh)
+        - Moving to a newer version (setup.sh update)
+        - The desktop, sign-in screen or themes
+        - Graphics driver
+        - Chrome or Edge
+        - Remote desktop (KRdp)
+        - The panel's vitals or updates button
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PangeaHillsBSD version
+      description: "As root: `sh setup.sh status` prints it. Or the contents of the file VERSION."
+      placeholder: 2026-12-30 (515fbb6)
+    validations:
+      required: true
+  - type: input
+    id: freebsd
+    attributes:
+      label: FreeBSD version
+      description: "What `freebsd-version -kru` prints."
+      placeholder: 15.2-RELEASE 15.2-RELEASE 15.2-RELEASE
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Computer and graphics
+      description: A real computer or a virtual machine (which one), and the graphics card or virtual display.
+      placeholder: Real computer, NVIDIA GTX 1060  /  Proxmox VM, VirtIO-GPU
+    validations:
+      required: true
+  - type: dropdown
+    id: fresh
+    attributes:
+      label: Was FreeBSD freshly installed
+      description: A clean, fresh FreeBSD 15.2 on ZFS is the only starting point that has been tested.
+      options:
+        - Yes, a fresh install with nothing else done to it
+        - No, it had been in use or changed before
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: "The last 50 lines or so of `/var/log/pangeahillsbsd-setup.log`, or for a problem at the first sign-in `~/.cache/pangeahillsbsd-first-sign-in.log`. Look through it first: it names your user and computer."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Another language or keyboard layout than US English, unusual hardware, what you tried.

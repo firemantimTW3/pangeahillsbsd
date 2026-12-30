@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/firemantimTW3/pangeahillsbsd/security/advisories/new
+    about: A way out of a browser's room, or a flaw in the Linux layer's kernel code. Reported privately.
+  - name: A question about FreeBSD itself
+    url: https://forums.freebsd.org/
+    about: FreeBSD's forums and handbook know far more than this project does.
