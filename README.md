@@ -78,6 +78,12 @@ kept up to date from there, running through FreeBSD's Linux layer. Two walls sta
   namespaces. FreeBSD's Linux layer has neither, so elsewhere on FreeBSD these browsers start only with that sandbox
   switched off. Here the layer is built with both added, and the sandbox is on, as it is on Linux.
 
+![Edge and Chrome each showing their own sandbox page: namespaces and seccomp all Yes, "You are adequately sandboxed"](docs/sandbox.png)
+
+Each browser's own report, at `edge://sandbox` and `chrome://sandbox`, on a real computer. The two red rows are Yama, a
+separate Linux security module that FreeBSD does not have; it is not one of the two features above. The line under
+each table is the browser's own verdict.
+
 **What you should know.**
 
 - The added part is new kernel code, and pages from the internet talk to it. It was written by the author with an AI
