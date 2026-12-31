@@ -147,8 +147,16 @@ if [ -z "${PANGEAHILLS_LOGGED-}" ]; then
     export PANGEAHILLS_LOGGED=1 PANGEAHILLS_COLOR
     pipe=$state/log.pipe; rm -f "$pipe"; mkfifo "$pipe"
     sed "s/$(printf '\033')\[[0-9;]*m//g" < "$pipe" >> "$log" &
+    # The kernel writes its own lines (a USB keyboard that comes and goes, a drive that answers late) straight onto this
+    # screen, between ours. While this runs they stay off it: they are still in dmesg and /var/log/messages. Put back
+    # whatever happens, and never touched where somebody had it off already or PANGEAHILLS_STATE says this is a trial.
+    loud() { [ -z "$hushed" ] || sysctl kern.consmute=0 > /dev/null 2>&1 || true; hushed=; }
+    hushed=
+    if [ -z "${PANGEAHILLS_STATE-}" ] && [ "$(sysctl -n kern.consmute 2>/dev/null)" = 0 ] && sysctl kern.consmute=1 > /dev/null 2>&1; then
+        hushed=1; trap loud EXIT; trap 'loud; exit 130' INT TERM HUP
+    fi
     { code=0; sh "$0" "$@" 2>&1 || code=$?; echo $code > "$state/exit"; } | tee "$pipe"
-    wait; rm -f "$pipe"; exit "$(cat "$state/exit")"
+    wait; rm -f "$pipe"; loud; exit "$(cat "$state/exit")"
 fi
 
 # ---- update: a finished installation, brought to this installer's version -----------------------------------

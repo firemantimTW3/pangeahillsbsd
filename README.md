@@ -54,7 +54,7 @@ panel. `sh setup.sh status` says which version is installed.
 
 | Step | Command | What it does | The way back |
 |---|---|---|---|
-| 1 | `su -` then `sh setup/desktop.sh YOUR-LOGIN-NAME` | KDE Plasma on Wayland with the SDDM login screen, Firefox, Chromium and LibreOffice, on a computer with an NVIDIA card (Turing, 2018, or newer), or in a virtual machine with a VirtIO display (its driver is built from source in this step) | the boot environment `before-kde` in the boot menu |
+| 1 | `su -` then `sh setup/desktop.sh YOUR-LOGIN-NAME` | KDE Plasma on Wayland with the SDDM login screen, Firefox, Chromium and LibreOffice, on a computer with an NVIDIA card (Turing, 2018, or newer), with Intel or AMD graphics (new: see "Not there yet"), or in a virtual machine with a VirtIO display (its driver is built from source in this step) | the boot environment `before-kde` in the boot menu |
 | 2 | `./install plan`, `sudo ./install system`, then `./install user` in a terminal inside Plasma | themes, a panel with a vitals widget and an update button (`pangeahills-update`: plan, snapshot, update, check), boot menu, wallpapers | `./install user-undo`, `sudo ./install system-undo` |
 | 3 | `sudo python3.12 browser/install.py chrome YOUR-LOGIN-NAME`, then restart | Google Chrome for Linux in a room of its own (a jail with Debian 13 that reaches the internet and nothing of your home network or files but Downloads), running with Chrome's own sandbox through a Linux layer with seccomp and namespaces, built for your kernel. `edge` instead of `chrome` gives Microsoft Edge the same way | `sudo python3.12 browser/install.py undo` |
 | 4 | `sh krdp/build.sh` as yourself, then `sudo sh krdp/install.sh` | KDE's remote desktop server (RDP), which FreeBSD has no package of; in the menu as Remote Desktop Server, and it runs only when you start it | `sudo sh krdp/install.sh remove` |
@@ -130,7 +130,12 @@ instead of signing out.
 - Other languages than English. The installer sets each person's desktop to US English (`en_US.UTF-8`), and nothing
   has been tried in another language or with another keyboard layout. Both can be changed afterwards in KDE's System
   Settings, untested.
-- Intel and AMD graphics.
+- Intel and AMD graphics are new and barely tried. The installer picks FreeBSD's own driver for them (`i915kms`,
+  `amdgpu`, or `radeonkms` for AMD's older cards) and says so before it begins. Seen working so far: one older AMD card
+  (a FirePro W2100 on `radeonkms`, from a fresh FreeBSD install with nothing done by hand: the desktop drawn by the
+  card, remote desktop). Not tried at all: a current AMD card (`amdgpu`) and Intel graphics. If you try it, an
+  issue saying which card it was and whether the desktop came up is the test we cannot run ourselves.
+- NVIDIA cards older than the Turing generation (2018): FreeBSD's current NVIDIA driver does not drive them.
 - Updates of FreeBSD itself where it was not installed as packages (pkgbase): there `freebsd-update` is still yours to run.
 
 ## The manual

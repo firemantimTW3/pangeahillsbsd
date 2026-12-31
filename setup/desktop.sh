@@ -6,14 +6,16 @@
 # (the group video) gets a desktop; the others see the login screen come back. Later:  pw groupmod video -m NAME
 # Safe to run again. The way back: choose the boot environment before-kde in the boot menu.
 # Graphics: NVIDIA cards that driver 620 supports (Turing, 2018, and newer), and the VirtIO display of a virtual machine,
-# whose driver is built here from source (vm-graphics/, some minutes). --graphics nvidia|virtio|none overrides the look at the card.
+# whose driver is built here from source (vm-graphics/, some minutes). Intel and AMD graphics get FreeBSD's own driver
+# package: i915kms for Intel, amdgpu for AMD's cards and radeonkms for AMD's older ones (radeon-ids.txt says which).
+# --graphics nvidia|virtio|intel|amd|amdgpu|radeon|none overrides the look at the card.
 # Programs: Firefox, Chromium and LibreOffice besides KDE's own; --no-office leaves LibreOffice out.
 set -eu
 say() { printf '\n== %s\n' "$*"; }
 stop() { echo "STOPPED: $*" >&2; exit 1; }
 user=; others=; graphics=; office=yes
 while [ $# -gt 0 ]; do case $1 in
-    --graphics) graphics=${2-}; shift 2 || stop "--graphics needs nvidia, virtio or none" ;;
+    --graphics) graphics=${2-}; shift 2 || stop "--graphics needs nvidia, virtio, intel, amd, amdgpu, radeon or none" ;;
     --no-office) office=no; shift ;;
     -*) stop "unknown option $1" ;;
     *) if [ -z "$user" ]; then user=$1; else others="$others $1"; fi; shift ;;
@@ -28,13 +30,21 @@ if [ -z "$graphics" ]; then
     vendors=$(pciconf -l | awk '$2 ~ /^class=0x03/ { for (i = 2; i <= NF; i++) if ($i ~ /^vendor=/) print substr($i, 8) }')
     case $vendors in
         *0x10de*) graphics=nvidia ;;
+        *0x1002*) graphics=amd ;;                      # before Intel: a card that was put in beside the processor's own graphics
+        *0x8086*) graphics=intel ;;
         *0x1af4*) graphics=virtio ;;
         *0x1234*|*0x15ad*|*0x80ee*|*0x1b36*) stop "this virtual machine has a display the desktop cannot draw on (saw: $vendors). Give it a VirtIO display (Proxmox: Hardware, Display, VirtIO-GPU) and start it again" ;;
-        *) stop "no NVIDIA card found (saw: ${vendors:-none}). Intel and AMD graphics are not written yet" ;;
+        *) stop "no graphics card this knows (saw: ${vendors:-none}). It knows NVIDIA, AMD, Intel and the VirtIO display of a virtual machine" ;;
     esac
 fi
-case $graphics in nvidia|virtio|none) ;; *) stop "--graphics is nvidia, virtio or none" ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "$graphics" = amd ]; then      # which of AMD's two drivers: the older one has a closed list of cards, the newer one has the rest
+    card=$(pciconf -l | awk '$2 ~ /^class=0x03/ && /vendor=0x1002/ { for (i = 2; i <= NF; i++) if ($i ~ /^device=/) print substr($i, 8) }' | head -n 1)
+    [ -n "$card" ] || stop "--graphics amd, and no AMD graphics card is here: say amdgpu or radeon"
+    if grep -qix "$card" "$here/radeon-ids.txt"; then graphics=radeon; else graphics=amdgpu; fi
+fi
+case $graphics in nvidia|virtio|intel|amdgpu|radeon|none) ;; *) stop "--graphics is nvidia, virtio, intel, amd, amdgpu, radeon or none" ;; esac
+case $graphics in intel) module=i915kms; firmware=intel ;; amdgpu) module=amdgpu; firmware=amd ;; radeon) module=radeonkms; firmware=radeon ;; *) module= ;; esac
 if [ $graphics = virtio ]; then
     [ "$(uname -K)" = 1502000 ] || stop "the VirtIO display driver is written for FreeBSD 15.2 only, this is $(uname -r)"
     command -v cc >/dev/null || stop "the VirtIO display driver is built here and there is no compiler: pkg install FreeBSD-clang FreeBSD-lld, then again"
@@ -43,6 +53,7 @@ fi
 # The T400 shows no mouse pointer unless the desktop draws it itself. Seen on that card only, so only it gets the fix.
 soft_pointer=no; if pciconf -l | grep -q 'vendor=0x10de device=0x1ff2'; then soft_pointer=yes; fi
 echo "user $user, graphics $graphics, pointer drawn by the desktop: $soft_pointer"
+[ -z "$module" ] || echo "NOTE: $graphics graphics (driver $module) is new here and has been tried on few computers. If no desktop comes after the restart, choose before-kde in the boot menu, and tell us what card it was."
 
 say "1/6 snapshot of the system as it is now"
 bectl check >/dev/null 2>&1 || stop "no boot environments here: install FreeBSD on ZFS. Nothing was changed"
@@ -84,6 +95,14 @@ pkg install -y -r FreeBSD-ports chromium || echo "NOTE: no Chromium today; later
 [ $office = no ] || pkg install -y -r FreeBSD-ports libreoffice || echo "NOTE: no LibreOffice today; later:  sudo pkg install libreoffice"
 
 say "5/6 graphics driver"
+# One driver is loaded at the start, the one for the card that is here now. A card that was changed since an earlier
+# run leaves its driver's name behind, and that driver would be loaded for a card that is gone (seen: NVIDIA's for a Radeon).
+loads() {
+    for other in nvidia-drm i915kms amdgpu radeonkms virtio_gpu_drm; do
+        [ "$other" = "$1" ] || case " $(sysrc -qn kld_list || true) " in *" $other "*) sysrc kld_list-="$other"; echo "no longer loaded at the start: $other" ;; esac
+    done
+    case " $(sysrc -qn kld_list || true) " in *" $1 "*) ;; *) sysrc kld_list+=" $1" ;; esac
+}
 if [ $graphics = nvidia ]; then
     pkg install -y nvidia-driver nvidia-drm-612-kmod
     # The driver's two halves refuse to work together unless their versions are the same.
@@ -91,7 +110,14 @@ if [ $graphics = nvidia ]; then
     for p in nvidia-kmod nvidia-drm-612-kmod; do k=$(pkg query %v $p); case $k in "$d".*) echo "ok       $p $k" ;;
         *) stop "nvidia-driver is $d but $p is $k: FreeBSD's packages are between two versions. Try again in a day; do not restart into this" ;; esac; done
     echo 'hw.nvidiadrm.modeset="1"' > /boot/loader.conf.d/pangeahillsbsd-nvidia.conf
-    case " $(sysrc -qn kld_list || true) " in *" nvidia-drm "*) ;; *) sysrc kld_list+=" nvidia-drm" ;; esac
+    loads nvidia-drm
+fi
+if [ -n "$module" ]; then
+    # FreeBSD's own driver package holds all three drivers; the firmware a card needs comes in packages of its own, one per chip.
+    pkg install -y drm-612-kmod
+    pkg install -y -g "gpu-firmware-$firmware-kmod-*"
+    # At rc time, never from loader.conf (FreeBSD's handbook)
+    loads $module
 fi
 if [ $graphics = virtio ]; then
     # Built as $user, not as root. A second run builds again only after a new FreeBSD or a new driver version.
@@ -106,7 +132,7 @@ if [ $graphics = virtio ]; then
     for m in dmabuf drm ttm virtio_gpu_drm; do install -o root -g wheel -m 555 $work/out/$m.ko /boot/modules/; done
     kldxref /boot/modules
     # At rc time, never from loader.conf (the driver's own notes)
-    case " $(sysrc -qn kld_list || true) " in *" virtio_gpu_drm "*) ;; *) sysrc kld_list+=" virtio_gpu_drm" ;; esac
+    loads virtio_gpu_drm
 fi
 if grep -q Intel /var/run/dmesg.boot; then
     case " $(sysrc -qn kld_list || true) " in *" coretemp "*) ;; *) sysrc kld_list+=" coretemp" ;; esac      # processor temperature
@@ -139,6 +165,7 @@ set -- /usr/local/bin/kwin_wayland /usr/local/bin/startplasma-wayland /usr/local
     /usr/local/share/sddm/themes/breeze/Main.qml /usr/local/share/wayland-sessions/plasma.desktop
 [ $graphics != virtio ] || set -- "$@" /boot/modules/virtio_gpu_drm.ko /boot/modules/drm.ko /boot/modules/ttm.ko /boot/modules/dmabuf.ko
 [ $graphics != nvidia ] || set -- "$@" /boot/modules/nvidia.ko /boot/modules/nvidia-modeset.ko /boot/modules/nvidia-drm.ko /boot/modules/drm.ko
+[ -z "$module" ] || set -- "$@" /boot/modules/$module.ko /boot/modules/drm.ko
 for f in "$@"; do if [ -e "$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; bad=1; fi; done
 [ $bad = 0 ] || stop "something is missing; do not restart yet"
 echo; echo "All steps finished. Restart with:  shutdown -r now"
