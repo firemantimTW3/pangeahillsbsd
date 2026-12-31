@@ -10,7 +10,7 @@ Linux. The result is still FreeBSD 15.2: its handbook, its package manager and i
 
 **Status: in development, not released.** The tested starting point is a clean, fresh installation of FreeBSD 15.2 on ZFS
 with one ordinary user, and nothing else done to it. It has been run that way in a virtual machine (VirtIO display) and on one real
-computer with an NVIDIA card, the author's own computers only, on 64-bit Intel and AMD processors (amd64) and in English. A system that has been in use, has its own firewall rules or its own desktop is not a tested
+computer, once with an NVIDIA card and once with an older AMD card, the author's own computers only, on 64-bit Intel and AMD processors (amd64) and in English. A system that has been in use, has its own firewall rules or its own desktop is not a tested
 starting point.
 
 ## All of it, in one go

@@ -98,6 +98,9 @@ plain FreeBSD to this desktop. Everything underneath is still FreeBSD, so its ha
 If an update goes wrong, the snapshot from before it is in the boot menu.</p>
 <p>After an update of the kernel it also rebuilds the Linux layer that Chrome and Edge use. Where FreeBSD itself was
 not installed as packages (pkgbase), <code>freebsd-update</code> is still yours to run.</p>
+<p>A newer PangeaHillsBSD itself is a different thing: fetch it as its page on GitHub says, and as root run
+<code>sh setup.sh update</code> from the new copy. It makes a snapshot first and keeps your panels, themes and
+settings.</p>
 
 <h2 id="browsers">Chrome and Edge: what you get, and what you should know</h2>
 <p>Neither browser exists for FreeBSD. Firefox and Chromium do, and both are installed. Chrome and Edge are for the
@@ -125,6 +128,8 @@ from there, running through FreeBSD's Linux layer. Two walls stand around each:<
   are built again; until then the browser runs in its room without its own sandbox.</li>
   <li>Pages are drawn by the processor, not the graphics card, and the JavaScript engine runs without its
   just-in-time compiler unless you switch that on: safer, and slower on heavy pages.</li>
+  <li>Protected video works: both browsers carry Widevine, the copy protection that streaming services ask for,
+  which FreeBSD's own browsers lack. A test clip plays; the services themselves have not been tried by the author.</li>
   <li>Files you save in the browser arrive in your Downloads folder; that is the only folder it shares with you.</li>
   <li>Chrome and Edge are not free software. They come under their makers' terms.</li>
 </ul>

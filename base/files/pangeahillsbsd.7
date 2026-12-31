@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
-.Dd December 29, 2026
+.Dd December 31, 2026
 .Dt PANGEAHILLSBSD 7
 .Os
 .Sh NAME
@@ -24,8 +24,13 @@ and this page lists what was added on top.
 .It The desktop
 KDE Plasma 6 on Wayland with the sign-in screen SDDM, from
 .Fx Ns 's
-packages, and the driver for the graphics card (NVIDIA, or VirtIO in a
-virtual machine).
+packages, and the driver for the graphics card: NVIDIA's, or
+.Fx Ns 's
+own for Intel and AMD cards
+.Pq Li i915kms , amdgpu , radeonkms ,
+or VirtIO in a virtual machine.
+One driver is set to load at the start: the one for the card the installer
+found.
 A person can use the desktop only when they are in the group
 .Li video .
 .It The look
@@ -137,8 +142,15 @@ What is not theirs is listed with its authors and licences in
 Tested on a clean, fresh
 .Fx
 15.2 on ZFS with one ordinary user, in a virtual machine with a VirtIO
-display and on one real computer with an NVIDIA card.
-Graphics cards from Intel and AMD are not set up by the installer yet.
+display and on one real computer, once with an NVIDIA card and once with
+an older AMD card
+.Pq Li radeonkms .
+Current AMD cards
+.Pq Li amdgpu
+and Intel graphics are set up by the installer and have not been tried.
+NVIDIA cards older than the Turing generation (2018) are not driven by
+.Fx Ns 's
+current NVIDIA driver.
 .Pp
 It is for amd64 only, and the installer stops on any other processor.
 It sets each person's desktop to US English
