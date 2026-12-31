@@ -84,6 +84,11 @@ Each browser's own report, at `edge://sandbox` and `chrome://sandbox`, on a real
 separate Linux security module that FreeBSD does not have; it is not one of the two features above. The line under
 each table is the browser's own verdict.
 
+One thing this brings that FreeBSD's own browsers lack: protected video. Chrome and Edge carry Widevine, the copy
+protection that streaming services ask for, and it runs here inside the sandbox. A Widevine test clip plays in both
+browsers on a real computer; the services themselves (Netflix and the like) have not been tried by the author. As on
+any Linux desktop, expect such services to hold the picture to 720p.
+
 **What you should know.**
 
 - The added part is new kernel code, and pages from the internet talk to it. It was written by the author with an AI
