@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Network
+GenericName=Network Connection
+Comment=The cable connection: automatic or fixed address
+Exec=/usr/local/bin/pangeahills-network
+Icon=preferences-system-network
+Categories=Settings;
+Keywords=internet;address;ip;dhcp;static;dns;router;ethernet;cable;

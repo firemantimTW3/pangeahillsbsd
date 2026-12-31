@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+"""The network connection by cable: see it, and choose between an automatic and a fixed address.
+
+    pangeahills-network                                  the window
+    pangeahills-network --status                         each connection, its address and how it is set (--json for programs)
+    pangeahills-network --set PORT auto                  the address comes from the router (DHCP)
+    pangeahills-network --set PORT ADDRESS MASK ROUTER DNS[,DNS]
+                                                      a fixed address, for example  em0 192.168.1.50 255.255.255.0 192.168.1.1 192.168.1.1
+    pangeahills-network --undo                           put back what was there before the last change
+
+A change asks for your password, is written to /etc/rc.conf and /etc/resolvconf.conf, and is put on at once.
+Nothing runs in the background, and nothing is changed by itself.
+"""
+import argparse, ipaddress, json, os, re, shutil, subprocess, sys, tempfile, time
+
+SHARE = os.environ.get("PANGEAHILLS_SHARE", "/usr/local/share")
+WINDOW = os.path.join(SHARE, "pangeahillsbsd/NetworkWindow.qml")
+MARK = "# pangeahills-network"                               # our lines in /etc/resolvconf.conf end with this
+NOT_CABLES = re.compile(r"(lo|wlan|tap|tun|bridge|epair|vnet|vlan|lagg|gif|gre|wg|tailscale|pflog|pfsync|enc|vm-)", re.A)
+PORT = re.compile(r"[a-z][a-z_]{0,14}[0-9]{1,3}", re.A)
+AUTO = ("DHCP", "SYNCDHCP", "NOSYNCDHCP")
+
+
+class Problem(Exception):
+    """Something the person can be told in plain words."""
+
+
+class System:
+    """This computer. The tests put a pretend one in its place."""
+    root = "/"
+    state = "/var/db/pangeahillsbsd/network"
+
+    def path(self, name):
+        return os.path.join(self.root, name.lstrip("/"))
+
+    def run(self, *argv, wait=90):
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=wait,
+                               env=dict(os.environ, PATH="/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin", LC_ALL="C"))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return 1, str(e)
+        return r.returncode, r.stdout + r.stderr
+
+    def read(self, name):
+        try:
+            with open(self.path(name), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def write(self, name, text, mode=0o644):
+        target = self.path(name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(target), delete=False, encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(f.name, mode)
+        os.replace(f.name, target)
+
+    def sleep(self, seconds):
+        time.sleep(seconds)
+
+    # /etc/rc.conf, through FreeBSD's own tool for it
+    def conf(self, name):
+        if not re.search(r"^\s*%s=" % re.escape(name), self.read("etc/rc.conf"), re.M):
+            return None                                 # not set here; sysrc would answer with FreeBSD's default for it
+        code, out = self.run("sysrc", "-f", self.path("etc/rc.conf"), "-n", "-q", name)
+        return out.strip("\n") if code == 0 else None
+
+    def conf_set(self, name, value):
+        code, out = self.run("sysrc", "-f", self.path("etc/rc.conf"), "%s=%s" % (name, value)) if value is not None else \
+            self.run("sysrc", "-f", self.path("etc/rc.conf"), "-x", name)
+        if code and value is not None:
+            raise Problem("/etc/rc.conf could not be written: " + out.strip()[-200:])
+
+
+def setting(text):
+    """What one ifconfig_PORT line of rc.conf means. extras: what else stands in it, kept as it is."""
+    if text is None:
+        return {"mode": "none", "extras": []}
+    words = text.split()
+    if any(w.upper() in AUTO for w in words):
+        return {"mode": "auto", "extras": [w for w in words if w.upper() not in AUTO]}
+    found, extras, i = None, [], 0
+    while i < len(words):
+        if words[i] == "inet" and i + 1 < len(words) and found is None:
+            found, i = words[i + 1], i + 2
+            if i + 1 < len(words) and words[i] == "netmask":
+                found, i = "%s/%s" % (found.split("/")[0], words[i + 1]), i + 2
+        else:
+            extras.append(words[i])
+            i += 1
+    try:
+        if found and found.split("/")[-1].startswith("0x"):
+            found = "%s/%s" % (found.split("/")[0], ipaddress.IPv4Address(int(found.split("/")[1], 16)))
+        net = ipaddress.IPv4Interface(found if found and "/" in found else None)
+    except (ValueError, TypeError):
+        return {"mode": "other", "extras": words}       # set by hand in a way this tool does not read; it is shown, never rewritten blindly
+    return {"mode": "fixed", "address": str(net.ip), "prefix": net.network.prefixlen, "mask": str(net.netmask), "extras": extras}
+
+
+def ports(system):
+    code, out = system.run("ifconfig", "-l", "ether")
+    return [p for p in out.split() if PORT.fullmatch(p) and not NOT_CABLES.match(p)] if code == 0 else []
+
+
+def resolv(system):
+    servers, search = [], []
+    for line in system.read("etc/resolv.conf").splitlines():
+        words = line.split("#")[0].split()
+        if len(words) >= 2 and words[0] == "nameserver":
+            servers.append(words[1])
+        elif len(words) >= 2 and words[0] in ("search", "domain"):
+            search = words[1:]
+    return servers, search
+
+
+def router(system):
+    """(the router's address, the port it is reached through), or ("", "")."""
+    code, out = system.run("route", "-n", "get", "-inet", "default")
+    got = dict(re.findall(r"^\s*(gateway|interface):\s*(\S+)", out, re.M)) if code == 0 else {}
+    return got.get("gateway", ""), got.get("interface", "")
+
+
+def status(system):
+    servers, _ = resolv(system)
+    way, through = router(system)
+    default = system.conf("ifconfig_DEFAULT")
+    rows = []
+    for port in ports(system):
+        _, out = system.run("ifconfig", port)
+        has = re.search(r"^\s*inet (\S+) netmask (0x[0-9a-f]{8})", out, re.M)
+        own = system.conf("ifconfig_" + port)
+        row = dict(setting(own if own is not None else default), name=port, link="status: active" in out, address="", mask="",
+                   router=way if through == port else "", dns=servers if through == port or not through else [])
+        if has:
+            row["address"], row["mask"] = has.group(1), str(ipaddress.IPv4Address(int(has.group(2), 16)))
+        if row["mode"] == "fixed":
+            row["set_router"] = system.conf("defaultrouter") or ""
+        driver = re.match(r"([a-z_]+?)([0-9]+)$", port)
+        code, about = system.run("sysctl", "-n", "dev.%s.%s.%%desc" % driver.groups()) if driver else (1, "")
+        row["about"] = about.strip() if code == 0 else ""
+        rows.append(row)
+    return {"ports": rows, "router": way, "dns": servers, "can_undo": bool(system.read(system.state + "/before.json"))}
+
+
+def wanted(system, port, address=None, mask=None, way=None, dns=None):
+    """The request, checked. Raises Problem with words for the person."""
+    if port not in ports(system):
+        raise Problem("there is no cable connection called %r here" % port)
+    if address is None:
+        return {"port": port, "mode": "auto"}
+    try:
+        text = address if "/" in address else "%s/%s" % (address, mask or "")
+        net = ipaddress.IPv4Interface(text)
+    except ValueError:
+        raise Problem("the address and its mask do not go together: %s with mask %s (an example: 192.168.1.50 with 255.255.255.0)"
+                      % (address.split("/")[0], mask or address.split("/")[-1]))
+    size = net.network.prefixlen
+    if not 8 <= size <= 30:
+        raise Problem("the mask %s is not one a home or office network has; the usual one is 255.255.255.0" % net.netmask)
+    if net.ip in (net.network.network_address, net.network.broadcast_address) or not net.ip.is_private and net.ip.is_reserved \
+            or net.ip.is_loopback or net.ip.is_multicast or net.ip.is_unspecified:
+        raise Problem("%s cannot be a computer's address in the network %s" % (net.ip, net.network))
+    try:
+        gate = ipaddress.IPv4Address(way or "")
+    except ValueError:
+        raise Problem("the router's address is missing or not an address: %r" % (way or ""))
+    if gate not in net.network or gate == net.ip or gate in (net.network.network_address, net.network.broadcast_address):
+        raise Problem("the router %s must be another address in the same network as %s (%s)" % (gate, net.ip, net.network))
+    servers = []
+    for word in re.split(r"[,\s]+", (dns or "").strip()):
+        if word:
+            try:
+                servers.append(str(ipaddress.ip_address(word)))
+            except ValueError:
+                raise Problem("%r is not the address of a name server (DNS)" % word)
+    if not 1 <= len(servers) <= 3:
+        raise Problem("give one to three name servers (DNS); the router's own address is the usual choice")
+    return {"port": port, "mode": "fixed", "address": str(net.ip), "prefix": size, "mask": str(net.netmask), "router": str(gate), "dns": servers}
+
+
+def our_lines(text, servers=None, search=()):
+    """/etc/resolvconf.conf without our lines, or with new ones."""
+    kept = [line for line in text.splitlines() if not line.rstrip().endswith(MARK)]
+    if servers:
+        kept.append('name_servers="%s"  %s' % (" ".join(servers), MARK))
+        if search:
+            kept.append('search_domains="%s"  %s' % (" ".join(search), MARK))
+    return "".join(line + "\n" for line in kept)
+
+
+def put_on(system, want, say=lambda text: None):
+    """As root: write the setting and put it on. Returns what there was before, for --undo."""
+    port = want["port"]
+    old = system.conf("ifconfig_" + port)
+    now = setting(old if old is not None else system.conf("ifconfig_DEFAULT"))
+    if now["mode"] == "other" and "raw" not in want:
+        raise Problem("this connection was set by hand in a way this tool does not read (%s); it is left alone" % " ".join(now["extras"]))
+    _, search = resolv(system)
+    before = {"port": port, "ifconfig": old, "defaultrouter": system.conf("defaultrouter"), "resolvconf": system.read("etc/resolvconf.conf"),
+              "resolv": system.read("etc/resolv.conf")}
+    say("stopping the connection")
+    system.run("service", "netif", "stop", port)        # with the old setting still in place: it ends its DHCP client and takes its address off
+    system.run("route", "-n", "delete", "-inet", "default")
+    system.run("resolvconf", "-d", port)
+    say("writing the setting")
+    if "raw" in want:                                   # --undo: exactly what there was
+        system.conf_set("ifconfig_" + port, want["raw"]["ifconfig"])
+        system.conf_set("defaultrouter", want["raw"]["defaultrouter"])
+        system.write("etc/resolvconf.conf", want["raw"]["resolvconf"])
+    elif want["mode"] == "auto":
+        system.conf_set("ifconfig_" + port, " ".join(["DHCP"] + now["extras"]))
+        system.conf_set("defaultrouter", None)
+        system.write("etc/resolvconf.conf", our_lines(before["resolvconf"]))
+    else:
+        system.conf_set("ifconfig_" + port, " ".join(["inet", "%s/%d" % (want["address"], want["prefix"])] + now["extras"]))
+        system.conf_set("defaultrouter", want["router"])
+        system.write("etc/resolvconf.conf", our_lines(before["resolvconf"], want["dns"], search))
+    system.run("resolvconf", "-u")
+    if "raw" in want and want["raw"].get("resolv"):     # name servers that were written by hand are in no other place
+        system.write("etc/resolv.conf", want["raw"]["resolv"])
+    say("starting the connection")
+    system.run("service", "netif", "start", port)
+    if setting(system.conf("ifconfig_" + port))["mode"] == "auto":
+        system.run("service", "dhclient", "start", port)    # netif leaves this to the moment a cable is plugged in, and it is plugged in already
+    gate = system.conf("defaultrouter")
+    if gate:
+        system.run("route", "-n", "add", "-inet", "default", gate)
+    return before
+
+
+def looked_again(system, want):
+    """After the change, read the computer once more: (it is as asked, a sentence about it)."""
+    port = want["port"]
+    for _ in range(20 if want.get("mode") == "auto" else 4):
+        row = next((r for r in status(system)["ports"] if r["name"] == port), {})
+        if row.get("address") and (want.get("mode") != "fixed" or row["address"] == want["address"]):
+            break
+        system.sleep(1)
+    if want.get("mode") == "fixed":
+        if row.get("address") != want["address"] or row.get("mode") != "fixed":
+            return False, "the fixed address was written, but the connection does not show it"
+        way, _ = router(system)
+        if way != want["router"]:
+            return False, "the address %s is on, but the way to the router %s is not" % (want["address"], want["router"])
+        code, _ = system.run("ping", "-c", "1", "-t", "2", want["router"], wait=6)
+        return True, "Fixed address %s is on. The router %s %s." % (want["address"], want["router"], "answers" if code == 0 else
+                     "does not answer: check the numbers, or use Put back")
+    if not row.get("link"):
+        return True, "Saved. No cable is plugged in at the moment; the address comes when one is."
+    if not row.get("address"):
+        return False, "Saved, but the router gave no address within 20 seconds."
+    return True, "Automatic address %s is on." % row["address"]
+
+
+def as_root(system, want):
+    """The part behind the password. Prints one line of JSON."""
+    try:
+        if want.get("undo"):
+            try:
+                raw = json.loads(system.read(system.state + "/before.json"))
+            except ValueError:
+                raise Problem("there is no earlier setting to put back")
+            if raw.get("port") not in ports(system):
+                raise Problem("the connection %s is not there now" % raw.get("port"))
+            put_on(system, {"port": raw["port"], "raw": raw})
+            try:
+                os.remove(system.path(system.state + "/before.json"))
+            except OSError:
+                pass
+            ok, words = True, "The earlier setting is back."
+        else:
+            want = wanted(system, want.get("port"), want.get("address"), want.get("mask"), want.get("router"), ",".join(want.get("dns") or []))
+            before = put_on(system, want)
+            system.write(system.state + "/before.json", json.dumps(before), 0o600)
+            ok, words = looked_again(system, want)
+    except Problem as e:
+        ok, words = False, str(e)
+    print(json.dumps({"ok": ok, "summary": words}))
+    return 0
+
+
+def ask(want):
+    """As the person: hand the request to the part that runs as root; polkit asks for the password."""
+    me = os.path.abspath(__file__)
+    for front in (["pkexec"], ["sudo"]):
+        if shutil.which(front[0]):
+            r = subprocess.run(front + [me, "--as-root", json.dumps(want)], capture_output=True, text=True)
+            try:
+                return json.loads(r.stdout.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                return {"ok": False, "summary": "Nothing was changed: the password was not given." if r.returncode in (126, 127)
+                        else "It did not run: " + (r.stderr.strip()[-200:] or "exit %d" % r.returncode)}
+    return {"ok": False, "summary": "Neither pkexec nor sudo is installed."}
+
+
+def words(report):
+    lines = []
+    for p in report["ports"]:
+        lines.append("%s  %s" % (p["name"], p["about"]))
+        lines.append("    %s" % ("connected, address %s (mask %s)" % (p["address"], p["mask"]) if p["address"] else
+                                "cable plugged in, no address" if p["link"] else "no cable"))
+        lines.append("    set to: %s" % {"auto": "automatic", "none": "nothing (not set up)", "other": "something set by hand",
+                                         "fixed": "fixed address %s" % p.get("address")}[p["mode"]])
+    if not report["ports"]:
+        lines.append("No cable connection was found in this computer.")
+    lines.append("router: %s    name servers: %s" % (report["router"] or "none", ", ".join(report["dns"]) or "none"))
+    return "\n".join(lines)
+
+
+def window():
+    with tempfile.TemporaryDirectory() as folder:
+        # The window learns how to call this tool from a small script beside a copy of itself: plain QML may not read files.
+        shutil.copyfile(WINDOW, os.path.join(folder, "NetworkWindow.qml"))
+        with open(os.path.join(folder, "network.js"), "w", encoding="utf-8") as f:
+            f.write(".pragma library\nvar command = %s;\n" % json.dumps("%s %s" % (sys.executable, os.path.abspath(__file__))))
+        return subprocess.run(["qml6", os.path.join(folder, "NetworkWindow.qml")]).returncode
+
+
+def main(argv=None, system=None):
+    system = system or System()
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--status", action="store_true")
+    g.add_argument("--set", nargs="+", metavar="WORD")
+    g.add_argument("--undo", action="store_true")
+    g.add_argument("--as-root", metavar="JSON", help=argparse.SUPPRESS)
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    if a.as_root:
+        if os.geteuid() != 0 and system.root == "/":
+            raise SystemExit("this part runs as root; use --set")
+        try:
+            want = json.loads(a.as_root)
+        except ValueError:
+            raise SystemExit("not a request")
+        return as_root(system, want if isinstance(want, dict) else {})
+    if a.status:
+        report = status(system)
+        print(json.dumps(report) if a.json else words(report))
+        return 0
+    if a.set or a.undo:
+        try:
+            if a.undo:
+                want = {"undo": True}
+            elif len(a.set) == 2 and a.set[1] == "auto":
+                want = wanted(system, a.set[0])
+            elif len(a.set) == 5:
+                want = wanted(system, *a.set)
+            else:
+                raise Problem("say  PORT auto  or  PORT ADDRESS MASK ROUTER DNS[,DNS]")
+            end = ask(want)
+        except Problem as e:
+            end = {"ok": False, "summary": str(e)}
+        print(json.dumps(end) if a.json else end["summary"])
+        return 0 if end["ok"] else 1
+    return window()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

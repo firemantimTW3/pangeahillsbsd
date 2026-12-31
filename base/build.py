@@ -100,6 +100,27 @@ def card(theme):
                                           "blue", "magenta")}
 
 
+NETWORK_POLICY = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>PangeaHillsBSD</vendor>
+  <action id="org.pangeahillsbsd.network.change">
+    <description>Change this computer's network connection</description>
+    <message>PangeaHillsBSD: change this computer's network connection.</message>
+    <icon_name>preferences-system-network</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/pangeahills-network</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--as-root</annotate>
+  </action>
+</policyconfig>
+"""
+
+
 def tree(out, python=sys.executable, draw=picture):
     """Fill `out`. `draw` is replaced in tests that have no rsvg-convert."""
     drawings = []                               # (SVG, file, width): drawn at the end, several at a time
@@ -170,12 +191,15 @@ def tree(out, python=sys.executable, draw=picture):
     put(ours + "/screen-share.sh", read("screen-share.sh"), 0o755)
     with open(os.path.join(HERE, "..", "CREDITS.md"), encoding="utf-8") as f:
         put(ours + "/CREDITS.md", f.read())
-    for tool in ("pangeahills-theme", "pangeahills-update"):
+    put(ours + "/NetworkWindow.qml", read("NetworkWindow.qml"))
+    # Changing the network asks for an administrator's password every time; looking needs none (pangeahills-network asks through pkexec).
+    put(f"{SHARE}/polkit-1/actions/org.pangeahillsbsd.network.policy", NETWORK_POLICY, 0o444)
+    for tool in ("pangeahills-theme", "pangeahills-update", "pangeahills-network"):
         put("usr/local/bin/" + tool, read(tool).replace("#!/usr/bin/env python3", "#!" + python, 1), 0o755)
         put("usr/local/share/man/man1/%s.1" % tool, read(tool + ".1"))
     if os.path.exists(os.path.join(HERE, "files", "pangeahillsbsd.7")):      # the page about the whole; the tree that has one brings it
         put("usr/local/share/man/man7/pangeahillsbsd.7", read("pangeahillsbsd.7"))
-    for entry in ("themes", "update"):
+    for entry in ("themes", "update", "network"):
         put(f"{SHARE}/applications/org.pangeahillsbsd.{entry}.desktop", read(entry + ".desktop"))
     if os.path.exists(os.path.join(HERE, "files", "welcome.html")):       # a page that says what is on the desktop; the tree that has one brings it
         put(ours + "/welcome.html", read("welcome.html"))

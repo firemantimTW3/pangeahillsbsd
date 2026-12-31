@@ -1,0 +1,105 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 31, 2026
+.Dt PANGEAHILLS-NETWORK 1
+.Os
+.Sh NAME
+.Nm pangeahills-network
+.Nd the cable connection: an automatic or a fixed address
+.Sh SYNOPSIS
+.Nm
+.Nm
+.Fl -status Op Fl -json
+.Nm
+.Fl -set Ar port Cm auto
+.Nm
+.Fl -set Ar port address mask router dns Ns Op , Ns Ar dns
+.Nm
+.Fl -undo
+.Sh DESCRIPTION
+.Nm
+shows each cable network connection of this computer and lets it take its
+address from the router (DHCP) or keep a fixed one.
+Without an option it opens a window; that is what
+.Dq Network
+in the start menu runs.
+KDE's own network settings need a service that
+.Fx
+does not have, which is why this tool exists.
+.Pp
+The options are:
+.Bl -tag -width "--status"
+.It Fl -status
+Print each connection: whether a cable is plugged in, its address, and how
+it is set.
+With
+.Fl -json
+it is printed as JSON, for programs.
+Looking changes nothing and needs no password.
+.It Fl -set Ar port Cm auto
+The address, the router and the name servers come from the router.
+.It Fl -set Ar port address mask router dns
+A fixed address.
+.Ar mask
+is the subnet mask, as
+.Li 255.255.255.0
+or as a length
+.Pq Li 24 .
+.Ar router
+must be another address in the same network.
+One to three name servers may be given, with commas between them.
+.It Fl -undo
+Put back what was there before the last change made with this tool.
+.El
+.Pp
+A change asks for the password of an administrator, through polkit.
+It is checked first, and a request that cannot work is refused in plain
+words with nothing changed.
+It is then written and put on at once, and the computer is read again:
+the answer says whether the address is on and, for a fixed address,
+whether the router answers.
+.Pp
+What it writes:
+.Va ifconfig_ Ns Ar port
+and
+.Va defaultrouter
+in
+.Pa /etc/rc.conf ,
+and for a fixed address two lines in
+.Pa /etc/resolvconf.conf
+that end in a comment with this tool's name.
+Other words in the connection's line, such as
+.Li -tso ,
+are kept.
+A connection that was set by hand in a way this tool does not read is
+shown and left alone.
+.Pp
+Nothing runs in the background, and nothing is changed by itself.
+.Sh FILES
+.Bl -tag -width "/var/db/pangeahillsbsd/network/before.json" -compact
+.It Pa /etc/rc.conf
+.It Pa /etc/resolvconf.conf
+.It Pa /var/db/pangeahillsbsd/network/before.json
+the setting from before the last change, for
+.Fl -undo
+.El
+.Sh EXIT STATUS
+.Ex -std
+With
+.Fl -set
+and
+.Fl -undo
+it is 0 only when the change was made.
+.Sh EXAMPLES
+.Dl pangeahills-network --status
+.Dl pangeahills-network --set em0 192.168.1.50 255.255.255.0 192.168.1.1 192.168.1.1
+.Dl pangeahills-network --set em0 auto
+.Sh SEE ALSO
+.Xr rc.conf 5 ,
+.Xr resolvconf.conf 5 ,
+.Xr dhclient 8 ,
+.Xr ifconfig 8
+.Sh CAVEATS
+Only connections by cable, and only IPv4.
+Wi-Fi is not set up from here.
+A fixed address that the router also hands out to another device makes
+both unreliable; choose one outside the range the router gives away.

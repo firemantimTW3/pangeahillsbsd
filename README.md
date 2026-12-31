@@ -29,7 +29,7 @@ It asks who will use the desktop and what to leave out, then works by itself and
 
 1. a boot environment `before-pangeahillsbsd`, the way back from everything that follows
 2. KDE Plasma on Wayland, the login screen, the graphics driver, Firefox, Chromium, LibreOffice
-3. the look: themes, the panel with its vitals and update buttons, the boot menu
+3. the look: themes, the panel with its vitals and update buttons, the boot menu, and a Network window (automatic or fixed address)
 4. Google Chrome, Microsoft Edge, both or neither (it asks): each for Linux, in a room of its own, with its own sandbox
 5. KDE's remote desktop server (KRdp), built from source; it runs only when you start it
 6. the restart; the computer then checks by itself that everything came up, and each person's panel and theme are put on at their first sign-in
@@ -144,7 +144,7 @@ On the desktop itself there is a page that says all of this for whoever sits dow
 PangeaHillsBSD", also in the menu.
 
 Every part brings its manual page. `man pangeahillsbsd` is the one to start with; it names the others:
-`pangeahills-update`, `pangeahills-theme`, `pangeahills-edge` (and `pangeahills-chrome`), `pangeahills_linux`,
+`pangeahills-update`, `pangeahills-theme`, `pangeahills-network`, `pangeahills-edge` (and `pangeahills-chrome`), `pangeahills_linux`,
 `pangeahills-rdp`, and `krdpserver`, which KDE ships without one.
 
 ## Why "Pangea Hills"

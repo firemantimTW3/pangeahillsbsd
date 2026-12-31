@@ -73,6 +73,14 @@ class System(unittest.TestCase):
         self.assertIn("wireplumber", self.m.packages)
         self.assertIn("PangeaHillsBSD", open(self.m.path("etc/motd.template")).read())
         self.assertTrue(os.access(self.m.path("usr/local/bin/pangeahills-theme"), os.X_OK))
+        self.assertTrue(os.access(self.m.path("usr/local/bin/pangeahills-network"), os.X_OK))
+        for part in ("share/pangeahillsbsd/NetworkWindow.qml", "share/applications/org.pangeahillsbsd.network.desktop", "share/man/man1/pangeahills-network.1"):
+            self.assertTrue(os.path.exists(self.m.path("usr/local/" + part)), part)
+        policy = open(self.m.path("usr/local/share/polkit-1/actions/org.pangeahillsbsd.network.policy")).read()
+        import xml.dom.minidom
+        xml.dom.minidom.parseString(policy)
+        self.assertIn(">/usr/local/bin/pangeahills-network<", policy)       # the password rule names the tool that is installed
+        self.assertEqual(policy.count("auth_admin<"), 3)                  # a password every time, from whoever asks
         self.assertTrue(open(self.m.path("usr/local/bin/pangeahills-theme")).read().startswith("#!/usr/local/bin/python3.12\n"))
         install.system(self.m, "2", Build)          # our own motd must not be taken for the original
         self.assertEqual(self.m.bes, ["default", "before-pangeahillsbsd-1", "before-pangeahillsbsd-2"])
