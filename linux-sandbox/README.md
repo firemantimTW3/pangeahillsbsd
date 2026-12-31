@@ -7,7 +7,7 @@ has the whole browser, with every password and session in it.
 
 This folder is FreeBSD 15.2's Linux layer with one patch on top (`patches/freebsd-15.2.patch`, about 2,200 lines) that
 adds both, as far as a browser's sandbox uses them. FreeBSD's kernel itself is not touched: the same four modules are
-built again from FreeBSD's sources and loaded in place of FreeBSD's own. Edge (`actions/pangeahills_edge.py`) then runs
+built again from FreeBSD's sources and loaded in place of FreeBSD's own. Edge (`browser/pangeahills_edge.py`) then runs
 with its own sandbox inside its jail, and without `--no-sandbox`. So does Google Chrome, which the same program keeps
 in a second jail (`install.py chrome`); what is said of Edge below holds for both.
 
@@ -98,7 +98,7 @@ as such, and Edge's launcher then runs Edge without its own sandbox: it asks thi
     ./linux-sandbox/build.sh
     sudo ./linux-sandbox/install.sh
 
-and restart. `./linux-sandbox/install.sh status` says which layer is loaded; `python3.12 actions/try_edge.py` on the
+and restart. `./linux-sandbox/install.sh status` says which layer is loaded; `python3.12 browser/try_edge.py` on the
 desktop proves Edge's sandbox from the kernel's side (every page process under a filter, in its namespaces).
 
 The modules fit one kernel only. `built-for` holds its name (`uname -v`), and `pangeahills_linux` loads them on no other.
@@ -106,7 +106,7 @@ The modules fit one kernel only. `built-for` holds its name (`uname -v`), and `p
 **An update of FreeBSD's kernel is taken care of by the update button** (`pangeahills-update`, `pangeahills-root`): the kernel
 and its sources (`FreeBSD-src-sys`, a package like any other) are renewed together, and right after that, before the
 restart, the layer is built for the new kernel and installed, from root's own copy of this folder
-(`/usr/local/share/pangeahillsbsd/linux-sandbox`, put there by `actions/install.py system`). One restart, and Edge keeps
+(`/usr/local/share/pangeahillsbsd/linux-sandbox`, put there by `browser/install.py system`). One restart, and Edge keeps
 its sandbox. The card says so beforehand, and the last line says how it went.
 
 When that cannot be done (the patch does not fit the new sources, as with a new FreeBSD release, which needs a patch

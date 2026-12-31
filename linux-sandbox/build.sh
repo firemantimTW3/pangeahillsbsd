@@ -6,7 +6,7 @@
 # Needs FreeBSD's kernel sources of exactly this kernel:  sudo pkg install FreeBSD-src-sys
 # It is built for the kernel the computer starts with next (/boot/kernel/kernel): after an update of FreeBSD that is the new
 # one, before the restart. The update button does that by itself (pangeahills-root, with the copy of this folder that
-# actions/install.py system puts in /usr/local/share/pangeahillsbsd/linux-sandbox); modules for another kernel are never loaded.
+# browser/install.py system puts in /usr/local/share/pangeahillsbsd/linux-sandbox); modules for another kernel are never loaded.
 set -eu
 REVISION=5
 MODULES="linux_common linux64 linux linprocfs"

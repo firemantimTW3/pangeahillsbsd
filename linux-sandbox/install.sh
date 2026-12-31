@@ -17,4 +17,4 @@ built=$(cat /boot/modules/pangeahillsbsd-linux/built-for)
 next=$(strings -a /boot/kernel/kernel | sed -n 's/^@(#)\(FreeBSD .*\)$/\1/p' | head -n 1)
 [ "$built" = "$next" ] || { echo "It was built for another kernel than the one this computer starts with:"; echo "  built for: $built"; echo "  kernel:    $next"; echo "It will not be loaded. Build it again on this computer."; exit 1; }
 echo "Installed. Restart the computer; then  ./linux-sandbox/install.sh status  says which Linux layer is loaded,"
-echo "and Edge starts with its own sandbox (python3.12 actions/try_edge.py proves it)."
+echo "and Edge starts with its own sandbox (python3.12 browser/try_edge.py proves it)."

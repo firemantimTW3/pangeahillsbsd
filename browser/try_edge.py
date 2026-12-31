@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Proves the Edge room on the real desktop: what the browser is kept from, and that it works there all the same.
 
-    python3.12 actions/try_edge.py            in Konsole, WITHOUT sudo; it asks for your password once
-    python3.12 actions/try_edge.py --window   also opens Edge on your screen for fifteen seconds
-    python3.12 actions/try_edge.py --why      only: Edge started in several ways, and how each ended
+    python3.12 browser/try_edge.py            in Konsole, WITHOUT sudo; it asks for your password once
+    python3.12 browser/try_edge.py --window   also opens Edge on your screen for fifteen seconds
+    python3.12 browser/try_edge.py --why      only: Edge started in several ways, and how each ended
 
 Close Edge's own windows first. Nothing is changed except one file ".pangeahills-try-edge" in Downloads, made and taken away again.
 

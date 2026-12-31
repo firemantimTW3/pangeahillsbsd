@@ -23,7 +23,7 @@ OURS = "/boot/modules/pangeahillsbsd-linux/"
 MODULES = ("linux_common.ko", "linux64.ko", "linux.ko", "linprocfs.ko")
 ENV = {"PATH": "/sbin:/bin:/usr/sbin:/usr/bin", "LANG": "C"}
 KEEP = 3                                    # lines of the kernel's kept in one line of the log, of each kind
-BROWSERS = {"edge": "pangeahillsedge", "chrome": "pangeahillschrome"}      # each in a jail of its own (actions/pangeahills_space.py)
+BROWSERS = {"edge": "pangeahillsedge", "chrome": "pangeahillschrome"}      # each in a jail of its own (browser/pangeahills_room.py)
 
 
 def run(*argv):
